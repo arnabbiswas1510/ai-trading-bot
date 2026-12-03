@@ -1,0 +1,83 @@
+name: Daily Supabase Source Health
+
+# Independent of research storage, trading permissions, screeners and market hours.
+on:
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: daily-supabase-source-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install health-check dependency
+        run: pip install requests==2.32.3
+      - name: Install verified Bitwarden CLI
+        run: |
+          mkdir -p .ci-tools
+          curl --fail --silent --show-error --location \
+            https://github.com/bitwarden/sdk-sm/releases/download/bws-v2.1.0/bws-x86_64-unknown-linux-gnu-2.1.0.zip \
+            --output .ci-tools/bws.zip
+          echo 'ba8233c3a4aee5d43e3c73bbd04d99e9bc5aba13bbbfd06d89b073abe732b860  .ci-tools/bws.zip' | sha256sum --check
+          unzip -q .ci-tools/bws.zip -d .ci-tools
+          chmod +x .ci-tools/bws
+          rm .ci-tools/bws.zip
+          echo "$GITHUB_WORKSPACE/.ci-tools" >> "$GITHUB_PATH"
+      - name: Read live-source database and alert on failure
+        env:
+          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python -m scripts.check_supabase_health --bws --notify
+
+  failure-alert:
+    # A separate runner also covers checkout, Python, pip, bws and job-timeout failures.
+    needs: check
+    if: ${{ always() && needs.check.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ensure one durable operational incident
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '[intraday-research:live-source-database]';
+            try {
+              for (let page = 1; page <= 100; page++) {
+                const {data: issues} = await github.rest.issues.listForRepo({
+                  ...context.repo, state: 'open', per_page: 100, page
+                });
+                if (issues.some(issue => !issue.pull_request && issue.title.includes(marker))) return;
+                if (issues.length < 100) {
+                  const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+                  await github.rest.issues.create({
+                    ...context.repo,
+                    title: `Supabase source health needs attention ${marker}`,
+                    body: 'The daily Supabase live-source authenticated read failed or its monitor could not start.\n\n' +
+                      'Review source availability, credential access and alert delivery privately. ' +
+                      'This is not proof of an inactivity pause. No trading settings were changed.\n\n' +
+                      'After repair, rerun the workflow and manually close this issue only after a successful read.\n\n' +
+                      `Workflow run: ${run}`
+                  });
+                  return;
+                }
+              }
+              core.setFailed('Supabase health incident lookup exceeded pagination limit.');
+            } catch (_) {
+              core.setFailed('Supabase health GitHub fallback failed; check Actions issues permission and GitHub availability.');
+            }

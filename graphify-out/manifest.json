@@ -280,13 +280,13 @@
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1792545266.4810343,
-    "ast_hash": "6fa9495762819028c8cd095494fa441b",
+    "mtime": 1796263015.2077265,
+    "ast_hash": "e4461bdb8a8d2b168599b9cc9f60e2ca",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1793026980.0,
-    "ast_hash": "c9f09b1df4c369c5f7f676956c99a072",
+    "mtime": 1796266289.6513963,
+    "ast_hash": "0248b59acb6cac1fa008772805787a7c",
     "semantic_hash": ""
   },
   "backend/requirements.txt": {
@@ -295,7 +295,7 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1793027609.0,
+    "mtime": 1793027609.2313783,
     "ast_hash": "9a1e1887ffbfe067ebf83417d3917b12",
     "semantic_hash": ""
   },
@@ -305,7 +305,7 @@
     "semantic_hash": ""
   },
   "docs/configuration.md": {
-    "mtime": 1793028987.0,
+    "mtime": 1793028987.251455,
     "ast_hash": "c8bba83423224de4383f79607e0bd591",
     "semantic_hash": ""
   },
@@ -315,8 +315,8 @@
     "semantic_hash": ""
   },
   "docs/ibkr_totp_setup.md": {
-    "mtime": 1792545266.4860575,
-    "ast_hash": "4b06d2564fdc76a0c49f9b1e8e7d64a1",
+    "mtime": 1792723703.847,
+    "ast_hash": "8aa5773d65a88611127381377f4fc810",
     "semantic_hash": ""
   },
   "docs/sell_logic.md": {
@@ -785,7 +785,7 @@
     "semantic_hash": ""
   },
   "docs/backups.md": {
-    "mtime": 1793026923.0,
+    "mtime": 1793026923.5111725,
     "ast_hash": "266e320c2a543531f6d6fab1dad2cac7",
     "semantic_hash": ""
   },
@@ -900,7 +900,7 @@
     "semantic_hash": ""
   },
   "docs/retired_code.md": {
-    "mtime": 1793026905.0,
+    "mtime": 1793026905.0190334,
     "ast_hash": "72eb5ab777525e167e739996bf588a32",
     "semantic_hash": ""
   },
@@ -1485,7 +1485,7 @@
     "semantic_hash": ""
   },
   "research/exit_shadow_review.py": {
-    "mtime": 1793026911.0,
+    "mtime": 1793026911.8855243,
     "ast_hash": "6899049846f165b3e0acaa38e0a9c0a6",
     "semantic_hash": ""
   },
@@ -1850,7 +1850,7 @@
     "semantic_hash": ""
   },
   "backend/intraday_service.py": {
-    "mtime": 1793026775.0,
+    "mtime": 1793026775.2923372,
     "ast_hash": "3173496e490c4d67d41f51a0124b48a5",
     "semantic_hash": ""
   },
@@ -1870,7 +1870,7 @@
     "semantic_hash": ""
   },
   "intraday_capture.py": {
-    "mtime": 1793027280.0,
+    "mtime": 1793027280.4819505,
     "ast_hash": "ebd689c2fba32cdf7f2225131610c9f7",
     "semantic_hash": ""
   },
@@ -1885,7 +1885,7 @@
     "semantic_hash": ""
   },
   "tests/test_intraday_capture.py": {
-    "mtime": 1793027057.0,
+    "mtime": 1793027057.067733,
     "ast_hash": "be402592ca345f0aa6745f752c1ff817",
     "semantic_hash": ""
   },
@@ -1900,17 +1900,17 @@
     "semantic_hash": ""
   },
   "tests/test_intraday_service.py": {
-    "mtime": 1793027112.0,
+    "mtime": 1793027112.215802,
     "ast_hash": "2cc9fa7dcfb9a0660023c0de8229fcd5",
     "semantic_hash": ""
   },
   "decisions/2026-09-30_intraday-capture-and-approved-research.md": {
-    "mtime": 1793027018.0,
+    "mtime": 1793027018.029357,
     "ast_hash": "c068ccd2cba30af132fd6526036416ee",
     "semantic_hash": ""
   },
   "docs/intraday_research.md": {
-    "mtime": 1793027212.0,
+    "mtime": 1793027212.7874086,
     "ast_hash": "8805dcca7e5b3031f13fcccb9fa96d37",
     "semantic_hash": ""
   },
@@ -1950,12 +1950,12 @@
     "semantic_hash": ""
   },
   "scripts/deploy_runtime.sh": {
-    "mtime": 1793028700.0,
+    "mtime": 1793028700.2997494,
     "ast_hash": "e4c73659d56390f293ea75762312ca01",
     "semantic_hash": ""
   },
   "tests/test_deploy_runtime.py": {
-    "mtime": 1793028721.0,
+    "mtime": 1793028721.6661437,
     "ast_hash": "80fe7bc2c12bcc7234e68c4a430f500c",
     "semantic_hash": ""
   },
@@ -1965,7 +1965,7 @@
     "semantic_hash": ""
   },
   "tests/test_intraday_observer.py": {
-    "mtime": 1793027057.0,
+    "mtime": 1793027057.0806613,
     "ast_hash": "3b6b8239b5b635b4f69e9fa06038a359",
     "semantic_hash": ""
   },
@@ -2000,13 +2000,13 @@
     "semantic_hash": ""
   },
   "research/intraday_reporting.py": {
-    "mtime": 1793027303.0,
+    "mtime": 1793027303.375196,
     "ast_hash": "436f40db8591894027b141391ab5ca49",
     "semantic_hash": ""
   },
   "research/intraday_reporting_delivery.py": {
-    "mtime": 1793026911.0,
-    "ast_hash": "e44df7cbe159095856c906a0bf81d95b",
+    "mtime": 1796266315.391193,
+    "ast_hash": "b3c2519fb5c4b7fe49b55072ef5551ba",
     "semantic_hash": ""
   },
   "research_configuration.py": {
@@ -2020,7 +2020,7 @@
     "semantic_hash": ""
   },
   "shadow_inputs.py": {
-    "mtime": 1791249650.2733924,
+    "mtime": 1793028296.8647687,
     "ast_hash": "6e6f0e6716d14f8913b3d94c8eb81d59",
     "semantic_hash": ""
   },
@@ -2030,7 +2030,7 @@
     "semantic_hash": ""
   },
   "shadow_worker.py": {
-    "mtime": 1793028296.0,
+    "mtime": 1793028296.8822076,
     "ast_hash": "be54b301ba367255485bbad428b6b9f0",
     "semantic_hash": ""
   },
@@ -2060,17 +2060,17 @@
     "semantic_hash": ""
   },
   "tests/test_shadow_worker.py": {
-    "mtime": 1793028418.0,
+    "mtime": 1793028418.700597,
     "ast_hash": "2905728187a935bcfbde009689600101",
     "semantic_hash": ""
   },
   ".github/workflows/intraday_research_review.yml": {
-    "mtime": 1793026824.0,
+    "mtime": 1793026824.4661536,
     "ast_hash": "6bc95f89331d710244abf5a595659375",
     "semantic_hash": ""
   },
   "decisions/2026-09-30_shadow-decisions-and-supervised-research.md": {
-    "mtime": 1793026905.0,
+    "mtime": 1793026905.0411484,
     "ast_hash": "b7e06caf9e5f2b81612e8b63221897a9",
     "semantic_hash": ""
   },
@@ -2140,12 +2140,12 @@
     "semantic_hash": ""
   },
   "research_diagnostics.py": {
-    "mtime": 1793027609.0,
+    "mtime": 1793027609.2516384,
     "ast_hash": "353e6187fe97d1f15bf0a5227ff23995",
     "semantic_hash": ""
   },
   "research_entrypoint.py": {
-    "mtime": 1793026824.0,
+    "mtime": 1793026824.4502144,
     "ast_hash": "1edb525620896592c6a029c3cb33298a",
     "semantic_hash": ""
   },
@@ -2155,7 +2155,7 @@
     "semantic_hash": ""
   },
   "tests/test_research_diagnostics_integration.py": {
-    "mtime": 1793027112.0,
+    "mtime": 1793027112.2368283,
     "ast_hash": "a60de1806a5335cb0c4b0276df5b9f93",
     "semantic_hash": ""
   },
@@ -2215,7 +2215,7 @@
     "semantic_hash": ""
   },
   "research/calibration_worker.py": {
-    "mtime": 1793026775.0,
+    "mtime": 1793026775.3399756,
     "ast_hash": "dbc7269d3926da87c0b532a2d661aa2c",
     "semantic_hash": ""
   },
@@ -2240,7 +2240,7 @@
     "semantic_hash": ""
   },
   "tests/test_calibration_deployment.py": {
-    "mtime": 1793028554.0,
+    "mtime": 1793028554.2037272,
     "ast_hash": "d48d003ad4b3a3d9937a872f44cd253d",
     "semantic_hash": ""
   },
@@ -2255,13 +2255,13 @@
     "semantic_hash": ""
   },
   "decisions/2026-10-03_interactive-self-calibration.md": {
-    "mtime": 1793027018.0,
+    "mtime": 1793027018.052609,
     "ast_hash": "6dadef6e8a90a7d174849b884d3a306e",
     "semantic_hash": ""
   },
   "docs/interactive_calibration.md": {
-    "mtime": 1793027212.0,
-    "ast_hash": "fbc8c93faf09c8710345ff1ba706a21b",
+    "mtime": 1796266289.6368458,
+    "ast_hash": "069bef7dca3e7a3424a4ef73e6bc3362",
     "semantic_hash": ""
   },
   "frontend/scripts/test-calibration-dashboard.mjs": {
@@ -2340,7 +2340,7 @@
     "semantic_hash": ""
   },
   "scripts/run_intraday_reporting_bws.py": {
-    "mtime": 1793026824.0,
+    "mtime": 1793026824.4735775,
     "ast_hash": "b9a16b360c3644b7fc03360afd8b4759",
     "semantic_hash": ""
   },
@@ -2350,12 +2350,12 @@
     "semantic_hash": ""
   },
   "decisions/2026-10-04_watchdog-bitwarden-bootstrap.md": {
-    "mtime": 1793027018.0,
+    "mtime": 1793027018.045308,
     "ast_hash": "359308dd8ee9014473b5df12f84a4630",
     "semantic_hash": ""
   },
   "exit_shadow_store.py": {
-    "mtime": 1793026775.0,
+    "mtime": 1793026775.29827,
     "ast_hash": "9ed57949270dcd123d1d9d37307ca96e",
     "semantic_hash": ""
   },
@@ -2385,7 +2385,7 @@
     "semantic_hash": ""
   },
   "decisions/2026-10-04_backup-vault-and-private-exit-shadow.md": {
-    "mtime": 1793027018.0,
+    "mtime": 1793027018.0374303,
     "ast_hash": "221fe9dcd5cfa03d32023b29ca9e89c1",
     "semantic_hash": ""
   },
@@ -2400,7 +2400,7 @@
     "semantic_hash": ""
   },
   "decisions/2026-10-04_trading-only-backup-scope.md": {
-    "mtime": 1793026905.0,
+    "mtime": 1793026905.0333748,
     "ast_hash": "923720de2a0528e13d7789089d090ee9",
     "semantic_hash": ""
   },
@@ -2430,12 +2430,12 @@
     "semantic_hash": ""
   },
   "decisions/2026-10-06_faster-research-watchdog.md": {
-    "mtime": 1793026905.0,
+    "mtime": 1793026905.0252452,
     "ast_hash": "d504fcbf0216ab2582e8cb9c2f22c1b0",
     "semantic_hash": ""
   },
   "backend/calibration_daily_health.py": {
-    "mtime": 1793026911.0,
+    "mtime": 1793026911.8662174,
     "ast_hash": "2e45e8e1c4e3abaa77e5f9bef29c43b9",
     "semantic_hash": ""
   },
@@ -2450,7 +2450,7 @@
     "semantic_hash": ""
   },
   "tests/test_calibration_daily_health.py": {
-    "mtime": 1793027112.0,
+    "mtime": 1793027112.227786,
     "ast_hash": "2d0b68c4a4bf1567ce0a9cf714135e8e",
     "semantic_hash": ""
   },
@@ -2460,73 +2460,93 @@
     "semantic_hash": ""
   },
   "research_source_client.py": {
-    "mtime": 1793028296.0,
+    "mtime": 1793028296.872382,
     "ast_hash": "592ff5d1d267304f00e38910c0fc1b4c",
     "semantic_hash": ""
   },
   "research_storage.py": {
-    "mtime": 1793026789.0,
+    "mtime": 1793026789.6785254,
     "ast_hash": "0598c3e4bf61cafb80fc4d206064af8a",
     "semantic_hash": ""
   },
   "scripts/backup_local_research.sh": {
-    "mtime": 1793028113.0,
+    "mtime": 1793028113.6642284,
     "ast_hash": "5991725d1fa050d0f35a30940a15a279",
     "semantic_hash": ""
   },
   "scripts/research_bootstrap.py": {
-    "mtime": 1793027535.0,
+    "mtime": 1793027535.3755536,
     "ast_hash": "122226e4e00462f7dca88d313635111e",
     "semantic_hash": ""
   },
   "scripts/research_migration.py": {
-    "mtime": 1793029028.0,
+    "mtime": 1793029028.5107927,
     "ast_hash": "72c2e520044f3a59741c199162434e95",
     "semantic_hash": ""
   },
   "scripts/research_pg_tools.py": {
-    "mtime": 1793027449.0,
+    "mtime": 1793027449.072611,
     "ast_hash": "b02cf285bcf01f31e6f6f00183c073ad",
     "semantic_hash": ""
   },
   "tests/test_local_research_backup_script.py": {
-    "mtime": 1793028272.0,
+    "mtime": 1793028272.2121634,
     "ast_hash": "ee6bd3302ae7026ab6dd215960eb0ec0",
     "semantic_hash": ""
   },
   "tests/test_research_migration.py": {
-    "mtime": 1793029028.0,
+    "mtime": 1793029028.523318,
     "ast_hash": "2e429e880b8eb38ea9e6339e4a7903f6",
     "semantic_hash": ""
   },
   "tests/test_research_migration_integration.py": {
-    "mtime": 1793029065.0,
+    "mtime": 1793029065.2008686,
     "ast_hash": "90c982550b81c70381e52b7400333d75",
     "semantic_hash": ""
   },
   "tests/test_research_routing.py": {
-    "mtime": 1793028627.0,
+    "mtime": 1793028627.7368004,
     "ast_hash": "4fdd7357065272f015e16ce506c55cf0",
     "semantic_hash": ""
   },
   "tests/test_research_storage.py": {
-    "mtime": 1793026846.0,
+    "mtime": 1793026846.990672,
     "ast_hash": "2da86285f6ec400447e011a4ecab892d",
     "semantic_hash": ""
   },
   "decisions/2026-10-26_filesystem-research-storage.md": {
-    "mtime": 1793026905.0,
+    "mtime": 1793026905.0037355,
     "ast_hash": "7579c488985caed6b783bc9d255aca5a",
     "semantic_hash": ""
   },
   "docs/filesystem_research.md": {
-    "mtime": 1793029005.0,
-    "ast_hash": "a7e2eed94e0370d8e8ed73602eec6afe",
+    "mtime": 1796266289.6221583,
+    "ast_hash": "134736745247eae2e334055334d053fb",
     "semantic_hash": ""
   },
   "scripts/requirements-research-migration.txt": {
-    "mtime": 1793026818.0,
+    "mtime": 1793026818.2396495,
     "ast_hash": "600e0e97e9a1d472cfee1d82a17336e1",
+    "semantic_hash": ""
+  },
+  "scripts/check_supabase_health.py": {
+    "mtime": 1796266346.332142,
+    "ast_hash": "d0dd8a87b4314e1f50006fbc920a923b",
+    "semantic_hash": ""
+  },
+  "tests/test_supabase_health.py": {
+    "mtime": 1796266346.3430386,
+    "ast_hash": "b0139433e0a1518e1cf91b05c864e9b4",
+    "semantic_hash": ""
+  },
+  ".github/workflows/supabase_health.yml": {
+    "mtime": 1796266209.9103189,
+    "ast_hash": "cf8d58de8e6bc9acdf57cad68d03402b",
+    "semantic_hash": ""
+  },
+  "decisions/2026-12-02_daily-supabase-source-health.md": {
+    "mtime": 1796266289.612289,
+    "ast_hash": "3ec62a78cd9d3c67932524e69a98cf71",
     "semantic_hash": ""
   }
 }

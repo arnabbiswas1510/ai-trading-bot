@@ -62,6 +62,14 @@ See `decisions/2026-10-03_unified-calibration-dashboard.md` for why.
 
 ## Daily health check
 
+The separate **Daily Supabase Source Health** Actions workflow checks the remaining
+live-source database at 11:17 UTC every day, including weekends, even when research
+uses local PostgreSQL and live buys are disabled. It performs a minimal authenticated
+read and alerts on failure; it does not test calibration progress or replace this
+dashboard check. Its incident stays open until a human confirms a successful
+rerun and closes it. See [source-health operations and Free-plan limits](filesystem_research.md#daily-supabase-source-health)
+and `decisions/2026-12-02_daily-supabase-source-health.md`.
+
 Open **Calibration > Overview & health** and press **Run daily health check** after
 the market closes and the daily screener finishes. Leave the date blank to inspect
 the latest completed NYSE session, or select a trading-session date explicitly.
@@ -418,9 +426,13 @@ Telegram announces frozen selections, completed evaluations and weekly
 insufficient-data updates, with a proposal identifier pointing back to the
 inbox. Delivery receipts survive restarts and retry failed recipients.
 
-The independent GitHub watchdog flags calibration heartbeats older than thirty
-minutes and explicit failed/blocked cycles. Its public incidents contain only
-operational descriptions, not account data or performance. Configure its
-private research credential independently from the host's Bitwarden entry.
+In cloud research mode, the independent GitHub research watchdog flags calibration
+heartbeats older than thirty minutes and explicit failed/blocked cycles. Its public
+incidents contain only operational descriptions, not account data or performance.
+Configure its private research credential independently from the host's Bitwarden
+entry. With local research storage, that workflow skips and reporting runs on the
+host; it cannot detect the host's total outage. The independent daily Supabase
+source-health workflow still runs, but checks only cloud source access, not
+calibration heartbeats.
 
 See `decisions/2026-10-03_interactive-self-calibration.md` for why.

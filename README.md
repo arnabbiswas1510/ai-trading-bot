@@ -31,6 +31,14 @@ See the [filesystem migration runbook](docs/filesystem_research.md) and
 `decisions/2026-10-26_filesystem-research-storage.md`. Local disk is finite;
 deletion does not reset Supabase bandwidth already charged.
 
+**Supabase source health:** an independent Actions check reads the live-source
+database at 11:17 UTC daily, including weekends, even with local research storage
+or live buys disabled. Failures alert Telegram and reuse one human-closed GitHub
+issue, with a GitHub-only fallback for setup failures. This is not a guarantee
+against Free-plan inactivity pauses. See
+[source-health operations](docs/filesystem_research.md#daily-supabase-source-health)
+and `decisions/2026-12-02_daily-supabase-source-health.md`.
+
 **Research watchdog:** checks run every five minutes on weekdays
 13:00-20:59 UTC (covering pre-open and regular trading in both New York DST
 regimes), and every fifteen minutes otherwise. Alerts remain best-effort;

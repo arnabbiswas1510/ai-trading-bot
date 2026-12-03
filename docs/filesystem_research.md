@@ -48,6 +48,82 @@ traffic: live operation, diagnostics and live-source reads still use Supabase.
 Check the provider's usage page after migration; no fixed live-only usage is
 guaranteed by this patch.
 
+## Daily Supabase source health
+
+The **Daily Supabase Source Health** Actions workflow
+(`.github/workflows/supabase_health.yml`) reads the remaining cloud source every
+day at **11:17 UTC**, including weekends (06:17 New York in winter, 07:17 in
+summer). It also supports **Run workflow** in GitHub Actions. Its source checkout
+is always `main`; the scheduled workflow must be present on the default branch.
+It is not gated on local/cloud research storage, live-buy permission, runtime
+mode, a shadow run, market hours, screener completion or test results.
+
+This is a minimal authenticated database read, not a root-URL ping: HTTPS GET of
+`portfolio_positions`, selecting only `ticker` with `limit=1`. A valid empty
+array succeeds; malformed responses fail. No data rows are logged. Normal TLS
+certificate verification stays enabled and redirects are not followed. Transient
+connection/timeout, HTTP 429 and server failures receive at most three attempts,
+with 2/4-second delays and 5-second connect / 15-second read timeouts per request.
+Authentication and malformed-response failures do not retry. The check never
+writes to Supabase, restarts services, resumes a paused project, or changes
+trading settings.
+
+**Existing credentials only:** the Actions repository secret `BWS_ACCESS_TOKEN`
+must read project `ai-trading-bot` in Bitwarden Secrets Manager. The check loads
+`SUPABASE_URL` and `SUPABASE_KEY`; failure alerts separately load
+`TELEGRAM_BOT_TOKEN` and comma-separated `TELEGRAM_CHAT_IDS`. The existing loader
+masks values and uses `scripts/bws_ci.toml` to disable secret caching. It does not
+need `INTRADAY_SUPABASE_KEY`, research storage, or a new secret/table. GitHub's
+built-in workflow token needs `issues: write`, as declared in the workflow;
+repository issues and Actions must be enabled.
+
+**Failures remain failures even if notifications succeed.** The script attempts
+one durable GitHub issue and each Telegram recipient independently, without a
+database receipt. It reuses the open issue containing
+`[intraday-research:live-source-database]` rather than opening a new issue each day;
+Telegram may repeat on each failed run. Public issue bodies contain only fixed
+operational instructions, with a GitHub run link permitted, never account data,
+provider endpoint/project ID, transport errors or credentials. A failure can mean
+a source outage, credentials problem or monitor bootstrap problem, **not
+necessarily an inactivity pause**.
+
+A separate GitHub-only job alerts when the check job fails, times out or is
+cancelled, including checkout, dependency-install and Bitwarden failures. It does
+not need Python, Bitwarden, Telegram, the database or the production host. If alert
+delivery also fails, Actions remains visibly red; Telegram failure does not
+suppress GitHub and GitHub failure does not suppress Telegram.
+
+**Recovery:** inspect the failed run's sanitized category. Privately check the
+provider dashboard for a pause/outage and resume if appropriate, or repair
+Bitwarden credentials, access permissions or alert configuration. Use **Run
+workflow** to verify the authenticated read. A green run does not close the issue
+or send a recovery notification: manually close it after confirming recovery.
+Then run the separate Calibration dashboard health check to assess the pipeline.
+This cloud read does not prove production's network/credentials are healthy or
+that collection and calibration have resumed.
+
+For a **local read-only check without notifications**, from the repository root
+with the existing Python dependencies installed:
+
+```bash
+set -a && . ~/.config/ai-trading-bot/secrets.env && set +a
+python3 -m scripts.check_supabase_health
+```
+
+Exit 0 means the read succeeded; exit 1 means it failed. No returned ticker,
+response body or credential is printed. The Actions invocation is
+`python -m scripts.check_supabase_health --bws --notify`.
+
+**Free-plan limits:** this legitimate diagnostic traffic does **not** guarantee
+that Supabase will never pause a Free project. Supabase's
+[availability guidance](https://supabase.com/docs/guides/deployment/going-into-prod#availability)
+reserves the no-inactivity-pause guarantee for Pro. GitHub schedules are
+best-effort and can be delayed; public-repository scheduled workflows can be
+disabled after 60 days without repository activity. Inspect Actions periodically:
+a disabled workflow or GitHub outage cannot alert through itself. This feature
+does not certify uptime, all tables, write access or application correctness.
+See `decisions/2026-12-02_daily-supabase-source-health.md` for why.
+
 ## Prerequisites and safety
 
 Use a machine with durable connectivity, or run the commands directly on the

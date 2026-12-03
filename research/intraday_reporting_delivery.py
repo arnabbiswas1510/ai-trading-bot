@@ -38,6 +38,14 @@ def safe_detail(exc):
 
 def operational_issue_body(key):
     """GitHub may be public: never publish caller-provided diagnostic/report text."""
+    if key == "live-source-database":
+        return (
+            "The daily Supabase live-source authenticated read failed or its monitor could not start.\n\n"
+            "Review the Daily Supabase Source Health workflow. Check source availability, "
+            "credential access and alert delivery privately. This is not proof of an inactivity pause.\n\n"
+            "After repair, rerun the workflow and manually close this issue only after a successful read. "
+            "No account data, provider endpoint or raw error is included. No trading settings were changed."
+        )
     diagnostics = {
         "observer-heartbeat": "Observer heartbeat is missing or stale.",
         "observer-output": "Observer has not persisted recent collection output.",
@@ -200,8 +208,10 @@ class Issues:
         raise ReportingError("GitHub issue lookup exceeded pagination limit")
 
     def ensure(self, key, body):
+        title = ("Supabase source health needs attention" if key == "live-source-database"
+                 else "Intraday research needs attention")
         return self.find(key) or self.request("POST", data={
-            "title": f"Intraday research needs attention [intraday-research:{key}]",
+            "title": f"{title} [intraday-research:{key}]",
             "body": operational_issue_body(key)})
 
     def update(self, issue, **fields):
