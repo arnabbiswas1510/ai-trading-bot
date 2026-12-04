@@ -23,6 +23,12 @@ for unsupported paths. Older exit/cooling-off studies are historical models,
 not a ranking of which live rule costs the most. See [Backtesting](docs/backtesting.md)
 and `decisions/2026-09-30_recorded-input-replay-and-fidelity-boundaries.md`.
 
+**November exit review, completed December 4:** live settings remain unchanged.
+The 68 available sale records end September 29, so they provide no new
+October/November trading evidence. Delaying Phase 2 protection to a +3% peak
+is a research candidate only; see [Sell Logic](docs/sell_logic.md) and
+`decisions/2026-12-04_november-exit-parameter-review.md`.
+
 **Research storage:** an operator-run migration moves calibration, raw observations,
 simulations and reports into filesystem-backed PostgreSQL. Export and verify
 existing evidence before clearing cloud research; live trading stays in Supabase.

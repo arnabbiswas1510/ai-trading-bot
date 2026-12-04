@@ -2,6 +2,15 @@
 
 Every exit rule in the live agent, in evaluation order.
 
+**Latest scheduled parameter review (2026-12-04, November checkpoint):** no live
+parameter changed. The available history has 68 sale rows (67 positions),
+ending September 29; it contains no October/November exits. A Phase 2 arm at
++3% rather than +2% is a research candidate, not an approved setting. Historical
+replays do not reproduce the complete current broker-stop and partial-sale
+execution, and current production shadow evidence was unavailable to the review.
+See `decisions/2026-12-04_november-exit-parameter-review.md` for the measurements,
+winner damage, concentration checks and remaining requirements.
+
 **Approved parameter overlays:** thresholds here describe defaults unless
 operator configuration or `approved_strategy.env` overrides them. Calibration
 artifacts support the armed-exit deadline and scale-out parameters, not Prove-It

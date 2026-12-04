@@ -1,7 +1,7 @@
 # Exit-parameter review on 52 closed trades: shipped stack holds, and the `--proveit` sweep is repaired
 
 - **Date:** 2026-09-18
-- **Status:** Historical review retained; live-parity and scale-out claims under erratum
+- **Status:** Historical review retained under erratum; latest review is [2026-12-04](2026-12-04_november-exit-parameter-review.md)
 - **Supersedes in part:** `decisions/2026-09-17_exit-review-48-trades.md` (the
   48-trade numbers are not wrong, they are simply an earlier sample; the harness
   defect that ADR *identified* is now *fixed*)
@@ -13,6 +13,12 @@
 > the body remains the historical record. No live parameter changes follow
 > from this erratum. See
 > `2026-09-30_recorded-input-replay-and-fidelity-boundaries.md`.
+
+> **Review update 2026-12-04:** the 68-row historical stop-only replay now harms
+> two winning rows, so the body's zero-winner-damage claim is not current.
+> Do not cite the old dollar figures as current measurements. The latest review
+> distinguishes sample growth from intervening model/data changes, retains live
+> settings, and identifies +3% arming as an unapproved research candidate.
 
 ## Context
 

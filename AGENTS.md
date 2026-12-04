@@ -873,12 +873,18 @@ parameters are corrected by evidence rather than left to ossify.
 
 ### The command
 
+> **Current review scope (2026-12-04):** this is a historical selected-rule
+> experiment, not a replay of the complete current bot. `SHIPPED` and
+> `LIVE BASELINE` are historical labels. Current Phase 1 protection is a
+> broker-held static stop, not the reference row's poll-and-arm mechanism.
+> Read `decisions/2026-12-04_november-exit-parameter-review.md` and the
+> September 30 fidelity erratum before interpreting any older numbers below.
+
 ```bash
 set -a && . ~/.config/ai-trading-bot/secrets.env && set +a
 
-# START HERE. Both --proveit (since the 2026-09-18 repair) and --cliff contain
-# the CURRENTLY SHIPPED Prove-It stack, so either answers "does shipped still
-# win?". --proveit additionally sweeps the neighbouring parameter values.
+# Historical diagnostics only; neither command proves current live parity.
+# --proveit additionally sweeps neighbouring parameter values.
 python3 research/exit_rule_replay.py --insecure --proveit --top 80
 python3 research/exit_rule_replay.py --insecure --cliff
 
@@ -906,8 +912,9 @@ python3 research/exit_rule_replay.py --insecure --jackknife # leave-one-out: is 
 > naive gain to blocked winners and drops below shipped. See
 > `decisions/2026-09-22_slot-opportunity-cost-harness.md`.
 
-> ⚠️ **`--proveit` was repaired on 2026-09-18 and now answers "is the shipped
-> config still best?" directly.** Until then it could not: every row used a
+> ⚠️ **`--proveit` was repaired on 2026-09-18 to include the historical
+> reference's parameters; it does not establish current live parity.** Before
+> that repair, every row used a
 > **breakeven** Phase 2 floor and a 1.5%/2.0% Phase 1 band whereas the live rule
 > floors at **−1%** with a **3.0%** later band, it seeded the table with the
 > *pre-2026-09-04* stack **mislabelled `SHIPPED`**, and the default `--top 25`
@@ -916,19 +923,19 @@ python3 research/exit_rule_replay.py --insecure --jackknife # leave-one-out: is 
 > `live_baseline()` are scored. **Pass `--top 80`** — the grid is 38 rows. See
 > `decisions/2026-09-18_exit-review-52-trades-and-proveit-sweep-repair.md`.
 
-`research/exit_rule_replay.py` replays the bot's **own** closed trades on
-5-minute bars, reproducing the live mechanics (15-minute checks, `arm_exit()`
-0.6% trail, 3.25h deadline), and reports every result as a dollar delta against
-the exit that actually happened. Drop `--insecure` if the local TLS trust store
-is working.
+`research/exit_rule_replay.py` replays the bot's **own** closed-sale rows on
+5-minute bars using selected historical mechanics. Results are dollar deltas
+against recorded exits, not actual profits or a full current-strategy estimate.
+Use current recorded-input comparisons before changing live settings.
+Drop `--insecure` when the local TLS trust store works, as it did on December 4.
 
 ### Schedule
 
 | Due | Trades needed to be meaningful | Status |
 |---|---|---|
-| **2026-09-20** (+1 month) | ~22 | ☑ **re-run 2026-09-18**, n=52 — SHIPPED still on top at **+$10,669** (LIVE incl. scale-out +$10,762), **0 winners harmed**, 24 helped / 8 harmed. Best challenger (P2 arm +3%) is +$202, inside noise. No change made. **Repaired the `--proveit` sweep itself: its baseline was the retired ruleset and the live parameters were absent from the grid.** |
-| **2026-10-20** (+2 months) | ~28 | ☐ not run |
-| **2026-11-20** (+3 months) | ~35 | ☐ not run |
+| **2026-09-20** (+1 month) | ~22 | ☑ Reviewed 2026-09-18, n=52. Historical figures below carry the September 30 fidelity erratum; do not cite as current live performance. No parameter changed. |
+| **2026-10-20** (+2 months) | ~28 | Missed; subsumed by November review |
+| **2026-11-20** (+3 months) | ~35 | ☑ Reviewed 2026-12-04: n=68 sale rows, 67 positions, last exit September 29. Historical stop-only +$8,856.71, two winners harmed. Arm +3% is a research candidate, not approved; no live setting changed. Current-execution validation remains open. |
 | **2026-12-20** (+4 months) | ~42 | ☐ not run |
 | **2027-01-20** (+5 months) | ~48 | ☐ not run |
 | **2027-02-20** (+6 months) | ~55 | ☐ not run |
@@ -942,9 +949,10 @@ change something.
 
 1. **Has the sample grown enough to matter?** Below ~30 closed trades the
    differences are noise. Report `n` first, every time.
-2. **Does the shipped configuration still win?** It is the `SHIPPED` row in the
-   output. If something now beats it by more than ~$500 *and* the improvement is
-   spread over 3+ trades, it is a real candidate.
+2. **Does a current-execution comparison support a change?** The historical
+   `SHIPPED` row does not answer this by itself. A candidate needs more than
+   ~$500 spread over 3+ trades, concentration checks, an adequate holding window
+   and later unused evidence; passing a historical sweep is not deployment approval.
 3. **Is any result carried by a single trade?** The per-trade deltas are printed
    for exactly this reason. A configuration that wins on one outlier has not won.
 4. **Has anything started harming winners?** `winners_hurt` is the column that
@@ -952,6 +960,10 @@ change something.
    they save — this is what sank the days-0-1 kill-switch window.
 
 ### Parameters under review, and what to re-test
+
+The rationale below records earlier tuning, not current measured performance.
+The December 4 review supersedes its numerical review conclusions: no live
+parameter changed, and broker-backstop slack remains unmeasured.
 
 | Parameter | Shipped value | Why it is provisional |
 |---|---|---|
@@ -961,7 +973,7 @@ change something.
 | `PROVE_IT_P2_ARM_GAIN_PCT` | `0.02` | Re-swept **2026-09-17 via `--cliff` on 48 trades** (was 39): arming at +1.5% is still break-even (−$29) and still harms one more trade; +1.0% (−$655) and +0.5% (−$1,240) give back winners. 2% stands, now on a larger and corrected sample. |
 | `phase2-unarmed` (no floor below the arm gain) | open by design | Flooring it at the Phase 1 band is **rejected, and as of 2026-09-17 the rejection is settled.** Re-run via `--cliff` on the corrected 48-trade sample that now DOES contain NTRA RT1 (−$706.66) — the trade that motivated the hypothesis and whose absence made the earlier 2026-09-10 rejection provisional. The fix scores **−$1,393 vs shipped** (+$9,280 vs +$10,673) and raises `>300` from 11 to 12, so it is worse on the larger sample than it was on the smaller one. The owed re-run is **done**; no caveat remains. See `decisions/2026-09-10_prove-it-unarmed-window-measured-not-closed.md` and `decisions/2026-09-17_exit-review-48-trades.md`. |
 | `PROVE_IT_P2_FLOOR_PCT` | `-0.01` | The 1% of slack is worth +$1,189 on CPAY alone. Whether 1% is the *right* slack, or merely enough for CPAY, is unresolved. |
-| `PROVE_IT_BACKSTOP_SLACK_PCT` | `0.01` | Not measured. Set wide enough that the resting order provably cannot front-run the bot; no sweep supports the exact value. **Re-test with `--day0`:** a broker-hard Phase 1 wins by +$187 on the current sample, but the entire net is APH alone — recheck once more overnight-gap trades exist. |
+| `PROVE_IT_BACKSTOP_SLACK_PCT` | `0.01` | Applies to the Phase 2 broker backstop only; current Phase 1 rests at its band with no slack. The exact Phase 2 slack remains unmeasured; the historical `--day0` experiment does not validate it. |
 | `TRAIL_PROFIT_TIERS` | `+5% → 1.5%` | The tightening comparison (+6% vs +5%) stands. The **loosening** direction is now measurable in full: `--runon` (2026-09-18) removed the truncation bias and `--slotcost` (2026-09-22) removed the free-hold bias. With both, ladder 5% still leads shipped (+$22,277 vs +$20,207 slot-aware) but is still ECO-carried and one-regime; ladder 8% drops **below** shipped once blocked winners ($6,624) are charged. Not shippable yet — remeasure as n grows and on a down-tape. See `decisions/2026-09-22_slot-opportunity-cost-harness.md`. |
 | `POWER_HOLD_GAIN_PCT` | `10.0` | **Provably inert as shipped**, measured 2026-09-18 via `--runon` and unchanged under `--slotcost`. 13/50 trades reached +10% within 21 days of entry; the bot was still holding **one**. The +5% ladder rung sells at roughly half the trigger, so power hold at +10% replays byte-identically to shipped. Lowering it alone will not help — the ladder would still sell first. (The earlier "no trade ever reached +10%" claim was a truncation artefact and is **retracted**.) |
 | `STALE_EXIT_DAYS` (as a rotation discount) | `10` | The staleness discount is **unmodelled by the harness** — the replay cannot see Rank & Replace at all. `--slotcost` prices the slot *contention* Rank & Replace exists to relieve, but not the rotation rule itself. |
@@ -975,6 +987,14 @@ Deleted 2026-09-04 along with the Early Dollar Stop that was its only consumer.
 FU-007 is closed without the portfolio reset it was waiting on.
 
 ### What each review must answer first, from 2026-09-20
+
+> **Historical September record, not the latest review.** The +$10,669 and
+> +$10,762 figures below must not be cited as current validated live results.
+> On December 4 the 68-row historical replay produced +$8,856.71 stop-only
+> and +$8,049.72 with partial sales, harming two and four winning rows,
+> respectively. Changes reflect both added rows and intervening model/data
+> changes, not sample growth alone. No live setting changed. Full breakdown:
+> `decisions/2026-12-04_november-exit-parameter-review.md`.
 
 Everything in the table above was re-tuned on **2026-09-04**, when five exit
 rules were replaced by the Prove-It Stop
@@ -1026,8 +1046,8 @@ on a larger sample it becomes real.
 
 Reproduce with `python3 research/exit_rule_replay.py --insecure --proveit --top 80`.
 
-> **The `--proveit` sweep was repaired on 2026-09-18 and the old warning about it
-> no longer applies.** It previously could not answer its own headline question.
+> **The September 18 repair fixed the then-missing parameter rows, not today's
+> execution-fidelity gap.** It previously could not answer its own headline question.
 > Three separate defects: (a) the baseline row was labelled `SHIPPED` but modelled
 > the **retired** pre-2026-09-04 ruleset — dollar stop, thesis stop and the
 > long-deleted `EFFECTIVE_POSITION_SLOTS`; (b) the grid tested Phase 1 later-tiers

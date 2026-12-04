@@ -106,9 +106,13 @@ see the **Exit-Parameter Review** section of `AGENTS.md` for dates, the command
 
 | Due | Status |
 |---|---|
-| 2026-09-20 | ☐ not run |
-| 2026-10-20 | ☐ not run |
-| 2026-11-20 | ☐ not run |
+| 2026-09-20 | Reviewed 2026-09-18; historical results carry the September 30 fidelity erratum |
+| 2026-10-20 | Missed; subsumed by the November checkpoint |
+| 2026-11-20 | Reviewed 2026-12-04: 68 sale rows, 67 positions, last exit September 29. No parameter change; current-execution validation remains open |
 | 2026-12-20 | ☐ not run |
 | 2027-01-20 | ☐ not run |
 | 2027-02-20 | ☐ not run |
+
+See `decisions/2026-12-04_november-exit-parameter-review.md`. The active register's
+next checkpoint is December 20; completing the historical review does not
+establish live execution equivalence or approve its +3% arming candidate.

@@ -265,12 +265,12 @@
       "status": "active",
       "decided": "2026-09-04",
       "implemented": true,
-      "decision": "The shipped exit stack (Prove-It Phase 1 1.0%/day-0 then 3.0%; Phase 2 arms at a +2% peak and floors at -1% of entry; profit ladder +5% -> 1.5% trail) stands unchanged. Re-confirmed 2026-09-18 on 52 closed trades: SHIPPED is +$10,669 against the exits that actually happened (+$10,762 for the full live bot including scale-out), the best challenger is +$202 (inside noise), and ZERO winners are harmed. This entry exists to force that measurement to be repeated on a schedule rather than assumed.",
+      "decision": "Retain current exit settings; the overdue November review completed 2026-12-04 does not revalidate current execution. The source has 68 sale rows (67 positions), last exit 2026-09-29, with no October/November exits. Historical stop-only replay scores +$8,856.71 against actual sales and harms two winning rows. Arming Phase 2 at +3% instead of +2% is a research candidate: +$4,812.09 in the 30-day stop-only comparison, +$6,368.19 after blocked entries, and +$4,355.92 in a separate broker-hard/partial-sale sensitivity. These incomplete models do not justify deployment. Require complete current-execution evidence and later untouched data; change no live setting.",
       "rationale": "Every exit threshold was originally tuned on SEVENTEEN closed trades, and every ADR behind them says that is too few to trust. This entry is the ACTIVE half of the review schedule in AGENTS.md, which is otherwise passive: a date in a markdown table only fires if a human happens to read the file, so a review can be missed silently and a provisional number can ossify into a 'fact'. min_closed_trades is deliberately NULL: this review is DATE-driven, and gating it on a trade count would let a slow month stall it indefinitely - which is precisely the failure mode being removed. The review itself reports n first and may legitimately conclude 'sample barely moved, skip'. The dates are a prompt, not an obligation to change something.",
-      "adr": "decisions/2026-09-17_exit-review-48-trades.md",
+      "adr": "decisions/2026-12-04_november-exit-parameter-review.md",
       "revisit": {
         "min_closed_trades": null,
-        "not_before": "2026-10-20"
+        "not_before": "2026-12-20"
       },
       "baseline": {
         "closed_trades_at_decision": 48,
@@ -290,15 +290,16 @@
       },
       "review_command": "set -a && . ~/.config/ai-trading-bot/secrets.env && set +a && python3 research/exit_rule_replay.py --insecure --proveit --top 80",
       "review_questions": [
-        "How many closed trades now? Report n FIRST, every time. Below ~30 the differences are noise. If n has barely moved since the last review, say so and SKIP rather than re-reading noise.",
-        "Does the shipped configuration still win? It is the 'ProveIt SHIPPED' row; 'LIVE BASELINE' is the same stop PLUS scale-out and is the correct baseline for any exit-LOOSENING test. Baseline 2026-09-18: +$10,669 (SHIPPED) / +$10,762 (LIVE) on 52 trades. A challenger must beat it by more than ~$500 AND spread that gain over 3+ trades to be a real candidate. Note arming Phase 2 at +3.0% scored +$202 and harmed 6 rather than 8 - below the bar, but watch the sign.",
-        "Is any result carried by a single trade? Per-trade deltas are printed for exactly this reason. At the 52-trade baseline the shipped result survived removal of its largest contributor (+$10,669 -> +$8,874, CDNA being 17% of net), with 7 trades each worth over $1,000. Re-check that it still does.",
-        "Has anything started harming WINNERS? This is the column that matters most and the one that sank the days-0-1 kill-switch. At the 48-trade baseline all 8 harmed trades were already losers and winners_harmed was ZERO. If a winner starts being clipped, that outweighs loss-cutting gains.",
-        "Run --proveit --top 80. It was REPAIRED on 2026-09-18 and now contains the live configuration: the grid includes the live Phase 1 later-band (3.0%) and the live Phase 2 floor (-1.0%), and both shipped_proveit() and live_baseline() are scored rows. --top 80 is required because the grid is 38 rows and the baselines rank below the default 25-row cut. Use live_baseline() (Prove-It PLUS scale-out) as the baseline for any LOOSENING test. Before 2026-09-18 the row labelled SHIPPED modelled the RETIRED pre-2026-09-04 ruleset, so any 'beats shipped by $N' claim from an older --proveit run is void.",
-        "Still open: is PROVE_IT_P1_LATER_PCT = 3% correct or CPAY-shaped, and does the Phase 2 floor need a full 1% of slack? Both need a dedicated single-variable sweep - the --proveit rows vary two things at once. Also carry forward the 2026-09-18 observation that PROVE_IT_P2_ARM_GAIN_PCT is NOT at a flat optimum: +1.0% and +1.5% both score worse than the shipped +2.0%, while +3.0% scored +$202 better and harmed 6 trades rather than 8. Below the ~$500 bar, so not shipped - but check whether the sign persists.",
-        "Is POWER_HOLD_GAIN_PCT = 10% reachable yet? It was lowered from 20% only because 20% was never reached. If no trade has hit +10% within 21 days, the rule is still dormant and the number is still a guess."
+        "Report n FIRST: sale rows, merged positions, distinct tickers/entry dates and last exit date. The December 4 review had 68 rows/67 positions ending September 29. If unchanged, skip re-ranking the same sample; unavailable data is not zero observations.",
+        "Does a complete current-execution comparison support changing settings? SHIPPED and LIVE BASELINE in exit_rule_replay.py are historical experiment labels, not current-strategy controls. Inspect active code and available deployed overrides, and keep model fidelity separate from parameter values.",
+        "Does the +3% Phase 2 arm candidate retain its advantage on later unused observations? The 30-day historical stop-only improvement was $4,812.09 (six rows helped, one harmed), $1,212.55 after dropping its best three. Its slot-adjusted improvement was $6,368.19. Broker-hard Phase 1 plus historical partial sales separately gave $4,355.92, only $606.84 after dropping the best three. Require current mechanisms, partial sales and blocked entries together; do not combine those separate experiments into one claimed result.",
+        "Has winner damage increased? The December 4 bounded stop-only reference harms CDNA by $714.41 and AMD by $566.74; the +3% candidate avoids the AMD damage but not CDNA. Historical partial-sale reference harms four winning rows. The September zero-winner-damage statement is not current.",
+        "Run --proveit --top 80 and --cliff as historical diagnostics only. Holding-longer questions require a run-on window, concentration by both row and ticker, and slot costs. Require more than $500 spread over at least three trades; a retrospectively selected winner is still not approved for deployment.",
+        "Re-test Phase 1 later-band and Phase 2 floor one variable at a time using a valid execution model. December 4 historical diagnostics: later 3.5% gains only $172.08; floor -0.5% loses $1,585.13; floor -1.5% loses $457.70. No parameter changed. Phase 2 broker-backstop slack and replacement rotation remain unmeasured.",
+        "Check power-hold activation while a position is still held, not simply whether its later price reaches +10%. The December 4 historical +10% power-hold experiment remained identical to its reference; loosening the ladder must be evaluated together with blocked entries.",
+        "Read exit-shadow evidence from the selected research store with its dedicated read credential. December 4 cloud access was denied and production SSH authentication had expired; neither establishes an empty shadow log. Keep unresolved evidence visible and never enable real entries solely to obtain it."
       ],
-      "last_reviewed": "2026-09-18",
+      "last_reviewed": "2026-12-04",
       "history": [
         {
           "date": "2026-09-17",
@@ -311,8 +312,32 @@
           "closed_trades": 52,
           "verdict": "holds",
           "note": "Scheduled 2026-09-20 review run two days early (the 20th is a Sunday, so no new data would arrive). n=52 (26 losers, 26 winners). Prove-It SHIPPED (stop only) +$10,669; LIVE BASELINE incl. scale-out +$10,762; retired pre-Prove-It ruleset +$1,643. 24 trades helped, 8 harmed, and ALL 8 harmed were already losers - zero winners harmed. Not carried by one trade: largest contributor CDNA +$1,795 is 17% of net, and net ex-largest is still +$8,874, with seven trades over $1,000 each. Best challenger was arming Phase 2 at a +3.0% peak (+$202, harmed 6 not 8) - inside the ~$500 noise bar, so NOT shipped; flagged to re-check next review. NO PARAMETER CHANGED. The review's main product was a repair to the harness: --proveit's baseline row was labelled SHIPPED but modelled the RETIRED pre-2026-09-04 ruleset, the grid omitted the live Phase 1 later-tier (3.0%) and the live Phase 2 floor (-1.0%), and the default --top 25 hid the baselines. Renamed to retired_pre_proveit_config(), added the live shape/floor to the grid, and added live_baseline() + shipped_proveit() as scored rows."
+        },
+        {
+          "date": "2026-12-04",
+          "closed_trades": 68,
+          "verdict": "reviewed-no-change-live-validation-open",
+          "note": "Completed the overdue November 20 checkpoint, subsuming October 20. 68 sale rows/67 positions, 36 losing and 32 winning rows; latest exit September 29, so no October/November evidence. Historical bounded stop-only delta +$8,856.71, two winners harmed; partial-sale model +$8,049.72, four harmed. Arm +3% adds $768.09 in the bounded comparison but AMD supplies 73.8%. On 30-day run-on inputs its stop-only improvement is $4,812.09, $1,212.55 after dropping the best three, and $6,368.19 after blocked entries. Separate broker-hard/partial-sale sensitivity gains $4,355.92, only $606.84 after dropping the best three. Candidate for investigation, not deployment: model is not current-execution-equivalent, later untouched data and joint partial-sale/slot evidence are missing, production shadow access was unavailable. All live settings unchanged. Next scheduled review December 20. No GitHub issue closed. See decisions/2026-12-04_november-exit-parameter-review.md."
         }
       ],
+      "latest_review": {
+        "date": "2026-12-04",
+        "checkpoint": "2026-11-20",
+        "sale_rows": 68,
+        "distinct_positions": 67,
+        "distinct_tickers": 40,
+        "distinct_entry_dates": 34,
+        "last_exit": "2026-09-29",
+        "historical_stop_only_delta_usd": 8856.71,
+        "historical_stop_only_winners_hurt": 2,
+        "historical_partial_sale_delta_usd": 8049.72,
+        "historical_partial_sale_winners_hurt": 4,
+        "arm3_runon_edge_usd": 4812.09,
+        "arm3_slot_adjusted_edge_usd": 6368.19,
+        "current_execution_validated": false,
+        "live_settings_changed": false,
+        "next_checkpoint": "2026-12-20"
+      },
       "fed_by": [
         "exit-shadow-log"
       ]
