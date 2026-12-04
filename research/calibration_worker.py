@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import json
 import logging
@@ -17,6 +18,7 @@ from market_calendar import session_bounds
 from research import auto_calibration, calibrate_intraday
 from research.calibration_risk_report import build_risk_report, refresh_risk_reference
 from research.calibration_store import CalibrationStore, Conflict
+from research.calibration_hypotheses import evidence_requests
 from research.intraday_reporting_delivery import (
     Store as DeliveryStore, Telegram, deliver, ReportingError, StorageError,
 )
@@ -55,6 +57,15 @@ def future_sessions(frozen_at, count):
                 return result
         day += dt.timedelta(days=1)
     raise ValueError("Could not reserve the requested future evaluation sessions.")
+
+
+def evidence_deadline(evaluation_end):
+    """Allow overnight publication, never extend the reserved evaluation window."""
+    bounds = session_bounds(dt.date.fromisoformat(evaluation_end))
+    if not bounds:
+        raise ValueError("Evaluation end is not an exchange session.")
+    following = future_sessions(bounds[1], 1)[0]
+    return session_bounds(dt.date.fromisoformat(following))[0]
 
 
 class ShadowDatasets:
@@ -185,6 +196,26 @@ class Worker:
                              event_id="calibration-weekly:" + monday.isoformat() + ":" +
                                       calibrate_intraday.digest(note))
 
+    def _seed_research_evidence(self):
+        for row in evidence_requests():
+            if not self.store.has_proposal(row["id"]):
+                self.store.create_proposal(row)
+
+    def _inconclusive(self, proposal, reason, now):
+        artifact = {
+            **proposal["artifact"],
+            "completion": {"outcome": "inconclusive", "reason": reason, "at": now.isoformat()},
+        }
+        self.store.update_proposal(
+            proposal["id"], proposal["revision"], {"status": "blocked", "artifact": artifact},
+            "evaluation_inconclusive", note=reason,
+            data={"notification": True, "live_changes_allowed": False},
+        )
+        self.store.set_health("blocked", error=reason, metrics={
+            "proposal_id": proposal["id"], "outcome": "inconclusive",
+            "evaluation_end": artifact["evaluation_end"],
+        })
+
     def _hypotheses(self, proposal, hypotheses):
         for hypothesis in hypotheses[:2]:
             experiment = hypothesis.get("experiment")
@@ -240,7 +271,12 @@ class Worker:
             "frozen": frozen, "run_id": source["run"]["id"],
             "training_start": start, "training_end": end, "frozen_at": frozen_at.isoformat(),
             "evaluation_start": future[0], "evaluation_end": future[-1],
+            "evidence_deadline": evidence_deadline(future[-1]).isoformat(),
             "evaluation_sessions": future, "last_evaluated_session": None,
+            "research_evidence": (
+                [copy.deepcopy(request["request"]["research_evidence"])]
+                if request and request["request"].get("research_evidence") else []
+            ),
             "settings_revision": settings["revision"],
             "portfolio_scope": "One continuous challenger over the fixed evaluation window; "
                                "reconstructed from the same starting checkpoint, never reset daily.",
@@ -248,6 +284,11 @@ class Worker:
         }
         selected = frozen["selection"]["selected_name"]
         status = "no_change" if selected == "baseline" else "evaluating"
+        if status == "no_change":
+            artifact["completion"] = {
+                "outcome": "no_change", "at": frozen_at.isoformat(),
+                "reason": "No tested candidate improved the training reference; no future evaluation started.",
+            }
         new_proposal = {
             "id": identifier, "kind": "parameter",
             "parent_id": request["id"] if request else None,
@@ -278,6 +319,17 @@ class Worker:
             raise ValueError("Source run changed after selection; this campaign cannot switch its seed.")
         days = [day for day in self.datasets.completed_sessions(source, now)
                 if artifact["evaluation_start"] <= day <= artifact["evaluation_end"]]
+        missing = sorted(set(artifact["evaluation_sessions"]) - set(days))
+        if missing and now >= evidence_deadline(artifact["evaluation_end"]):
+            self._inconclusive(
+                proposal, "Fixed evaluation ended without complete evidence for "
+                + ", ".join(missing)
+                + ". Prior observations are retained; a new campaign needs a new future window.", now,
+            )
+            return
+        if days and days[-1] == artifact["evaluation_end"] and missing:
+            raise WaitingForData("Final session is present but earlier reserved sessions are missing: "
+                                 + ", ".join(missing))
         if not days or days[-1] == artifact.get("last_evaluated_session"):
             self.store.set_health("waiting_for_holdout", metrics={
                 "proposal_id": proposal["id"], "evaluation_start": artifact["evaluation_start"],
@@ -306,6 +358,20 @@ class Worker:
                                           data, artifact["frozen"]["selection"], evaluated["evaluation"],
                                           artifact.get("risk_analytics", {}).get("evaluation"))})}
         status = ("ready" if evaluated["eligibility"]["eligible"] else "no_change") if final else "evaluating"
+        if final:
+            reasons = evaluated["eligibility"]["reasons"]
+            incomplete = any(reason.startswith((
+                "Baseline completed positions", "Candidate completed positions", "Distinct sessions",
+                "Unusable modeled portfolio", "Configure numeric risk policy", "Risk policy changed",
+                "Research settings changed",
+            )) for reason in reasons)
+            updated["completion"] = {
+                "outcome": "qualified" if status == "ready" else "inconclusive" if incomplete else "no_change",
+                "at": now.isoformat(),
+                "reason": ("Positive after-cost profit and all frozen risk gates passed; "
+                           "human approval and separate deployment are still required."
+                           if status == "ready" else "; ".join(reasons)),
+            }
         self.store.update_proposal(
             proposal["id"], proposal["revision"],
             {"status": status, "artifact": updated, "artifact_sha256": calibrate_intraday.digest(updated)},
@@ -322,6 +388,7 @@ class Worker:
         if not settings["value"]["enabled"]:
             self.store.set_health("disabled")
             return
+        self._seed_research_evidence()
         self._retry_risk_analytics()
         proposals = self.store.research_queue()
         active = [row for row in proposals if row["status"] == "evaluating"]
@@ -331,6 +398,14 @@ class Worker:
             if active:
                 active[0] = self.store.proposal(active[0]["id"])
                 self._evaluate(active[0], settings, now)
+                return
+            ready = [row for row in proposals if row["status"] == "ready"]
+            if ready:
+                self.store.set_health("awaiting_approval", metrics={
+                    "proposal_id": ready[0]["id"],
+                    "reason": "A completed recommendation awaits review. Approve, reject or defer it "
+                              "before starting another campaign. Nothing has been deployed.",
+                })
                 return
             # A deferred campaign reserves its unseen evaluation until explicitly
             # resumed/rejected. Do not start a replacement based on its progress.
@@ -350,6 +425,9 @@ class Worker:
             source = self.datasets.load()
             self._freeze(source, settings, now, request)
         except WaitingForData as exc:
+            if active and now >= evidence_deadline(active[0]["artifact"]["evaluation_end"]):
+                self._inconclusive(active[0], str(exc), now)
+                return
             self.store.set_health("waiting_for_data", error=str(exc))
             self._weekly_status(str(exc) + " No calibrated recommendation is available.", now)
         except (ValueError, shadow_engine.ShadowError) as exc:
@@ -357,9 +435,7 @@ class Worker:
             # losing rows. Operator decisions racing this write remain protected by CAS.
             if active:
                 row = active[0]
-                self.store.update_proposal(row["id"], row["revision"], {"status": "blocked"},
-                                           "evidence_rejected", note=str(exc),
-                                           data={"notification": True})
+                self._inconclusive(row, str(exc), now)
             raise
 
 

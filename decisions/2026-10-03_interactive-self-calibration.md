@@ -1,7 +1,13 @@
 # Automatic research with operator-approved strategy deployment
 
 Date: 2026-10-03
-Status: Accepted with the diagnostic-refresh and storage exceptions below; production activation requires the migration, credentials and deployment.
+Status: Accepted with the diagnostic-refresh, storage and [2026-12-04 calibration](2026-12-04_evidence-led-profitable-calibration.md) extensions; production activation requires the migration, credentials and deployment.
+
+> **2026-12-04:** positive after-cost candidate profit is now mandatory alongside
+> relative improvement and risk limits. Reviewed hypotheses are retained as
+> prioritized requests; Phase 2 arming is supported. Campaigns have explicit
+> completion outcomes and a final-evidence deadline; ready proposals pause new
+> selection. Existing frozen evidence is retained, not retroactively requalified.
 
 > **2026-10-26:** [Filesystem research storage](2026-10-26_filesystem-research-storage.md)
 > moves the same private calibration tables and transactional functions into

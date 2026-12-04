@@ -381,6 +381,28 @@ def test_forged_cached_eligible_cannot_override_current_policy(evidence):
     assert "Risk policy changed" in response.text
 
 
+@pytest.mark.parametrize("profit", [-500, 0])
+def test_cached_eligible_does_not_allow_a_losing_or_breakeven_candidate(evidence, profit):
+    client, store = evidence
+    artifact = store.rows["p"]["artifact"]
+    evaluation = artifact["evaluation"]["evaluation"]
+    shift = profit - evaluation["frozen_candidate"]["summary"]["net_profit"]
+    for key in ("baseline", "frozen_candidate"):
+        summary = evaluation[key]["summary"]
+        summary["all_ticker_window_net"]["C"] += shift
+        summary["net_profit"] += shift
+        summary["final_equity_net"] += shift
+    evaluation["artifact_sha256"] = artifact_digest({
+        key: value for key, value in evaluation.items() if key != "artifact_sha256"
+    })
+    store.rows["p"]["artifact_sha256"] = artifact_digest(artifact)
+    response = post(client, "approve_deployment", expected_policy_revision=0,
+                    artifact_sha256=store.rows["p"]["artifact_sha256"])
+    assert response.status_code == 400
+    assert "must be greater than $0" in response.text
+    assert store.rows["p"]["status"] == "ready"
+
+
 @pytest.mark.parametrize("frozen_policy", [None, "missing"])
 def test_retroactive_policy_cannot_promote_exploratory_research(evidence, frozen_policy):
     client, store = evidence

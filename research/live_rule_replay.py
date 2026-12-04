@@ -192,6 +192,21 @@ def _config(cls, value, path):
     return cls(**value)
 
 
+def exit_config_snapshot(value, shared):
+    """Resolve legacy captures only from their frozen shared-rule snapshot."""
+    _require(isinstance(value, dict), "exit_config: expected an object")
+    value = copy.deepcopy(value)
+    key = "prove_it_p2_arm_gain_pct"
+    if key not in value:
+        _require(isinstance(shared, dict) and "PROVE_IT_P2_ARM_GAIN_PCT" in shared,
+                 "exit_config: missing frozen PROVE_IT_P2_ARM_GAIN_PCT; recapture required")
+        value[key] = shared["PROVE_IT_P2_ARM_GAIN_PCT"]
+    cfg = _config(ec.ExitConfig, value, "exit_config")
+    _require(.005 <= cfg.prove_it_p2_arm_gain_pct <= .10,
+             "exit_config.prove_it_p2_arm_gain_pct: must be in [0.005, 0.10]")
+    return cfg
+
+
 def _blocked_buy_reason(evidence, now):
     _require(isinstance(evidence, list) and 1 <= len(evidence) <= 3,
              "buy_blocked: recorded gate prefix required")
@@ -296,7 +311,7 @@ def _validate(data, *, complete=True, validate_cycles=True, validate_seed=True,
              "Manual/OCA exits, corporate actions, broker failures and prior cooldown "
              "state require a richer replay, not silently ignored inputs.")
     cfg = _config(dc.DecisionConfig, data["decision_config"], "decision_config")
-    exit_cfg = _config(ec.ExitConfig, data["exit_config"], "exit_config")
+    exit_cfg = exit_config_snapshot(data["exit_config"], data["shared_exit_rules"])
     replay_cfg = _config(ReplayConfig, data["replay_config"], "replay_config")
     costs = _config(CostModel, data["costs"], "costs")
     for key in ("max_positions", "earnings_blackout_trading_days"):
@@ -316,6 +331,7 @@ def _validate(data, *, complete=True, validate_cycles=True, validate_seed=True,
              "Run with the matching code/environment; do not relabel an old configuration.")
     for field, name in (("stop_loss_pct", "STOP_LOSS_PCT"),
                         ("power_hold_trail_pct", "POWER_HOLD_TRAIL_PCT"),
+                        ("prove_it_p2_arm_gain_pct", "PROVE_IT_P2_ARM_GAIN_PCT"),
                         ("prove_it_p2_floor_pct", "PROVE_IT_P2_FLOOR_PCT")):
         _require(getattr(exit_cfg, field) == expected[name],
                  f"exit_config.{field}: must match shared_exit_rules.{name}")
@@ -813,7 +829,9 @@ class _Replay:
                        exit_armed=False, exit_armed_at=None, exit_armed_reason=None,
                        entry_fee_remaining=fill["commission"])
             self.positions[ticker] = pos
-            self._bracket(ticker, trail, er.hard_stop_price(pos, basis, 0.0, False, 0),
+            self._bracket(ticker, trail, er.hard_stop_price(
+                pos, basis, 0.0, False, 0,
+                prove_it_p2_arm_gain_pct=self.exit_cfg.prove_it_p2_arm_gain_pct),
                           persist_hard=True)
             pos["stop_loss_pct"] = pos["broker_trail_pct"]
             self._broker()  # A newly placed stop above the sampled market executes now.
@@ -847,7 +865,8 @@ class _Replay:
                 pos["scaled_out"] = True
                 pos["scaled_out_at"] = self.now.isoformat()
                 self._bracket(ticker, pos["stop_loss_pct"], er.hard_stop_price(
-                    pos, pos["buy_price"], pos["highest_unrealized_pct"], False, age),
+                    pos, pos["buy_price"], pos["highest_unrealized_pct"], False, age,
+                    prove_it_p2_arm_gain_pct=self.exit_cfg.prove_it_p2_arm_gain_pct),
                     persist_hard=False)
             elif decision.action == ec.HOLD:
                 if decision.new_trail_pct is not None or decision.hard_changed:

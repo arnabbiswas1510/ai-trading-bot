@@ -44,9 +44,10 @@ def reviewed(work, monkeypatch):
         "exit_config": {
             "armed_exit_deadline_hours": 3.25, "scale_out_enabled": True,
             "scale_out_trigger_pct": .04, "scale_out_fraction": .33, "stop_loss_pct": .07,
+            "prove_it_p2_arm_gain_pct": .02,
         },
         "replay_config": {"cooling_off_days": 7},
-        "shared_exit_rules": {"PROVE_IT_ENABLED": True},
+        "shared_exit_rules": {"PROVE_IT_ENABLED": True, "PROVE_IT_P2_ARM_GAIN_PCT": .02},
         "costs": {"commission": .001},
         "runtime": {"MARKET_DIRECTION_BUFFER_PCT": .005},
         "costs_semantics": "simulation_assumptions_not_measured_live_costs",
@@ -126,6 +127,31 @@ def test_generated_patch_actually_applies_to_exact_prior_files(reviewed, work):
                    text=True, check=True, capture_output=True)
     assert (work / deploy.ENV_FILE).read_text() == result["overlay"]
     assert json.loads((work / deploy.MANIFEST_FILE).read_text()) == result["manifest"]
+
+
+def test_approved_arm_candidate_patch_applies_and_verifies_exact_live_snapshot(reviewed, work):
+    proposal, settings, config = reviewed
+    experiment = proposal["artifact"]["frozen"]["selection"]["frozen_experiment"]
+    experiment["decision_config"] = {}
+    experiment["exit_config"] = {"prove_it_p2_arm_gain_pct": .03}
+    refresh(proposal)
+    artifact = deploy.build_deployment_artifact(proposal, settings)
+    subprocess.run(["git", "init", "--quiet", str(work)], check=True, capture_output=True)
+    subprocess.run(["git", "apply", "-"], cwd=work, input=artifact["patch"],
+                   text=True, check=True, capture_output=True)
+    overlay = (work / deploy.ENV_FILE).read_text()
+    assert "PROVE_IT_P2_ARM_GAIN_PCT=0.03\n" in overlay
+    manifest = json.loads((work / deploy.MANIFEST_FILE).read_text())
+    candidate = deploy.candidate_configuration(config, experiment)
+    assert deploy.verify_deployment(proposal, settings, manifest, overlay,
+                                    config, candidate_config=candidate)["verified"]
+    assert manifest["previous_values"]["exit_config"]["prove_it_p2_arm_gain_pct"] == .02
+    assert manifest["approved_values"]["exit_config"]["prove_it_p2_arm_gain_pct"] == .03
+    wrong_live = copy.deepcopy(candidate)
+    wrong_live["shared_exit_rules"]["PROVE_IT_P2_ARM_GAIN_PCT"] = .02
+    with pytest.raises(deploy.DeploymentError, match="Candidate image/environment"):
+        deploy.verify_deployment(proposal, settings, manifest, overlay,
+                                 config, candidate_config=wrong_live)
 
 
 @pytest.mark.parametrize("mutation", [

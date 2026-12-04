@@ -5,7 +5,9 @@
 
 Candidates: {"experiments": [{"name": "score70", "decision_config":
 {"min_trigger_score": 70}}, {"name": "no_veto", "disable_ai_veto": true}]}.
-Only ALLOWLIST fields are experimental; shared exit_rules globals are not tunable.
+Only ALLOWLIST fields are experimental. Phase 2 arming is explicitly configurable
+per strategy via exit_config.prove_it_p2_arm_gain_pct; remaining shared exit_rules
+globals are not tunable and no candidate mutates module globals.
 Plan digests detect accidental alteration, not malicious rewriting/signatures.
 Keep plans and inputs for audit. Reusing holdout data invalidates its independence.
 """
@@ -46,6 +48,7 @@ ALLOWLIST = {
         "max_pre_breakout_pivot_dist": (0, 0.2),
     },
     "exit_config": {
+        "prove_it_p2_arm_gain_pct": (0.005, 0.10),
         "armed_exit_deadline_hours": (0.25, 24),
         "scale_out_enabled": "boolean",
         "scale_out_trigger_pct": (0.005, 0.5),
@@ -136,6 +139,9 @@ def engine_fingerprint():
     constants = {}
     for module in (core, core.dc, core.ec, core.er, core.cooling_off):
         for name, value in vars(module).items():
+            if module is core.er and name == "PROVE_IT_P2_ARM_GAIN_PCT":
+                # Per-strategy values are bound by config fingerprints, not engine identity.
+                continue
             if name.isupper() and isinstance(value, (str, int, float, bool, list, tuple, dict, type(None))):
                 try:
                     constants[f"{module.__name__}.{name}"] = json.loads(canonical(value))
@@ -203,11 +209,16 @@ def experiments(config):
 
 
 def settings(data):
-    return {key: copy.deepcopy(data[key]) for key in CONFIG_KEYS}
+    result = {key: copy.deepcopy(data[key]) for key in CONFIG_KEYS}
+    result["exit_config"] = core.asdict(core.exit_config_snapshot(
+        result["exit_config"], result["shared_exit_rules"]))
+    return result
 
 
 def effective_settings(original, experiment):
     result = copy.deepcopy(original)
+    result["exit_config"] = core.asdict(core.exit_config_snapshot(
+        result["exit_config"], result["shared_exit_rules"]))
     changes = []
     for group in ALLOWLIST:
         for key, value in experiment[group].items():
@@ -315,7 +326,7 @@ def _run(data, experiment):
     # never capture evidence, original settings or exit_rules module globals.
     engine = core._Replay(copy.deepcopy(data), experiment["disable_ai_veto"])
     engine.cfg = core.dc.DecisionConfig(**effective["decision_config"])
-    engine.exit_cfg = core.ec.ExitConfig(**effective["exit_config"])
+    engine.exit_cfg = core.exit_config_snapshot(effective["exit_config"], data["shared_exit_rules"])
     run = engine.run()
     return run, effective, changes
 

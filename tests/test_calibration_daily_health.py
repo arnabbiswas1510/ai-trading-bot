@@ -352,6 +352,13 @@ def test_known_upload_failure_is_actionable_and_waiting_reason_is_specific():
     assert rows["calibration-worker"]["status"] == "wait"
     assert "reserved future-session observations" in rows["calibration-worker"]["summary"]
 
+def test_completed_recommendation_is_waiting_for_operator_not_a_broken_worker():
+    reader = MemoryReader()
+    reader.rows_by_table["intraday_calibration_health"][0]["status"] = "awaiting_approval"
+    row = checks(result(reader))["calibration-worker"]
+    assert row["status"] == "wait"
+    assert "human review" in row["summary"] and "nothing is deployed" in row["summary"]
+
 
 def test_risk_policy_absent_wait_invalid_unknown_and_disabled_wait():
     reader = MemoryReader()

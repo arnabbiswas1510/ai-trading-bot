@@ -87,7 +87,7 @@ class CalibrationStore:
         rows = self._query(self.client.table("intraday_calibration_proposals")
                            .select("id,kind,title,parent_id,status,revision,created_at,updated_at,"
                                    "artifact_sha256,request,approval")
-                           .in_("status", ["evaluating", "deferred", "investigation_approved"])
+                           .in_("status", ["evaluating", "deferred", "investigation_approved", "ready"])
                            .order("created_at").order("id").limit(201))
         if len(rows) > 200:
             raise StoreUnavailable("Research queue exceeds 200 entries; operator review is required.")

@@ -1,7 +1,12 @@
 # Complete the calibration input pipeline and freeze exploratory operator limits
 
 Date: 2026-10-04
-Status: Accepted; backup inventory reference superseded by [trading-only scope](2026-10-04_trading-only-backup-scope.md); market-session evidence remains required
+Status: Accepted; extended by [positive-profit eligibility](2026-12-04_evidence-led-profitable-calibration.md); backup inventory reference superseded by [trading-only scope](2026-10-04_trading-only-backup-scope.md)
+
+> **2026-12-04:** the original numeric risk and sample limits remain; candidate
+> net profit must additionally be strictly positive after modeled costs.
+> Merely losing less cannot qualify. The new gate requires a new frozen engine
+> and future evaluation, not retroactive approval of already inspected results.
 Scope: Research inputs, CI dependencies and explicit operator research settings
 
 > **2026-10-04:** The companion 27-table backup inventory is no longer current.

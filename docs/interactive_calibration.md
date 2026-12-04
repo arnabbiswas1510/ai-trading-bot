@@ -5,6 +5,48 @@ research and live strategy changes. The bot searches supported parameter
 settings, tests a frozen candidate on future recorded observations and brings
 the result here. It does **not** change live settings or enable real buys.
 
+## What finishes, and what changes the bot
+
+The objective is a **profitable candidate after modeled costs**, not merely a
+smaller loss than the reference strategy. Strictly positive candidate net profit
+is mandatory, alongside all existing improvement and risk limits. Marked open
+holdings are included, so this is not entirely realized cash.
+
+Each frozen campaign has a visible evaluation end date and one outcome:
+**qualified** (awaiting your decision), **no change**, or **inconclusive**
+(insufficient or unusable evidence). Ten future sessions does not guarantee ten
+completed positions or a profitable result. The window is never extended until
+it passes. Missing final evidence has a publication deadline at the next exchange
+session's open; this grace adds no new evaluation observations.
+
+A qualified recommendation pauses new campaign selection until you approve,
+reject or defer it. Approval produces a specific deployment artifact; it does not
+deploy itself or enable real entries. After your decision, enabled research can
+continue with later campaigns. The search cannot promise to find a profitable
+strategy, but it must say exactly what finished and what prevents deployment.
+
+### Building on existing research
+
+The November exit review is retained as the prioritized research request
+`review-2026-12-04-proveit-arm3`: test arming Phase 2 protection at +3% rather than
+the +2% default. `research/calibration_hypotheses.py` seeds the approved numeric
+investigation once. Existing rejection, deferral and enrollment decisions survive
+restarts; the worker does not erase or reauthorize them. Requested candidates are
+considered before ordinary numeric neighbours, within the same training budget.
+
+The request and campaign show the original ADR, 68 historical sale rows,
+limitations and rationale. Those historical observations select a hypothesis;
+they **never count as unseen evaluation sessions or contribute dollars to a new
+campaign's results**. The candidate must still pass a fresh current-engine
+comparison, with partial sales, protective floors, costs and occupied slots
+represented by the supported replay.
+
+Existing records stay available after an upgrade, but old frozen experiments
+cannot be reinterpreted under new engine fingerprints. New engine support needs
+compatible recording and new future evaluation; retaining knowledge does not mean
+silently stitching incompatible runs together.
+See `decisions/2026-12-04_evidence-led-profitable-calibration.md` for why.
+
 Research uses the explicitly selected storage backend. After the
 [filesystem migration](filesystem_research.md), all campaign evidence,
 settings, approvals, audits and reports live in local PostgreSQL, not Supabase.
@@ -293,20 +335,21 @@ An engine change or new source run cannot silently reseed an existing campaign.
 The first exploratory result therefore needs usable training history. A first
 prospective comparison needs the additional future evaluation sessions. Starting
 from no usable history, the defaults require at least ten complete sessions,
-not ten calendar days. Missing inputs extend this. Five evaluation sessions do
+not ten calendar days. Missing inputs can delay selection or invalidate a
+campaign, but never lengthen its frozen evaluation window. Five evaluation sessions do
 not, by themselves, justify investing money in a new setting.
 
 ## What it can investigate
 
 Automatic numeric trials cover supported score/volume/pivot gates, the armed
-exit deadline, and scale-out trigger/fraction. They do not automatically toggle
+exit deadline, Phase 2 arming gain, and scale-out trigger/fraction. They do not automatically toggle
 rule behavior. A hypothesis or an operator request for a broader change enters
 the inbox first; **approve investigation** grants research permission only.
 The shared engine can represent a limited set of rule experiments, including
 removing the AI veto or changing whether scale-out is enabled.
 
 A request outside the engine's supported fields is marked as needing engine
-support. It is not simulated using a substitute rule. Prove-It bands, trailing
+support. It is not simulated using a substitute rule. Other Prove-It bands/floors, trailing
 tiers, position limits, market-direction logic and arbitrary new strategies are
 not silently optimized by this release.
 
@@ -347,12 +390,15 @@ campaign with future evidence is required. A result can also legitimately say
 The operator-approved research settings saved on 2026-10-04 use five complete
 training sessions, ten future evaluation sessions and at most sixteen candidates.
 These are explicit settings, not changes to the five/five software defaults.
+The strictly positive profit requirement is an additional engine invariant
+adopted on 2026-12-04, not a retrospective claim about the original policy.
 
 | Requirement | Approved value |
 |---|---|
 | Fully completed positions | At least 10 in each strategy |
 | Distinct evaluation sessions | At least 10 |
 | Modeled profit improvement after costs | At least $1,000 |
+| Candidate profit after costs | Strictly greater than $0; a smaller loss does not qualify |
 | Additional maximum drawdown | At most 1 percentage point |
 | Additional worst completed-position loss | At most $100 |
 | Stocks contributing positive improvement | At least 3 |
@@ -365,8 +411,9 @@ sample even if eligibility passes. Too few trades means no eligible result;
 the bot must not force entries to meet the quota.
 
 From no usable history, this policy needs at least fifteen complete sessions,
-plus enough completed positions. Missing data or a partial initial session
-extends that interval; no fixed first-recommendation date is promised.
+plus enough completed positions. Missing data or a partial initial session can
+delay a new campaign, or make its fixed window inconclusive; the worker does not
+extend an already reserved window. No fixed first-recommendation date is promised.
 The policy was saved before any proposal existed. Human approval and separate
 operator deployment remain mandatory, and real buying remains OFF.
 Its date-driven review is in `decisions/provisional_decisions.json`; it does not
@@ -404,8 +451,10 @@ cannot push. The separate new-real-buy switch is unchanged.
 Broader rule changes still need an implemented, reviewed code change; permission
 to investigate is not permission to deploy a numeric approximation of the rule.
 The position dashboard receives deployed exit settings from the backend, so
-approved scale-out thresholds and armed-exit deadlines do not retain stale
-hardcoded display values.
+approved scale-out thresholds, armed-exit deadlines and Phase 2 arming gains do
+not retain stale hardcoded display values. Older API responses that omit the
+arming field use a labelled +2% legacy default; an explicitly invalid value
+shows unavailable arming status instead of silently substituting a threshold.
 
 Research and live execution currently use different dependency sets, including
 pandas 3.0.5 in research versus 2.2.2 in execution. Results remain modeled

@@ -64,6 +64,9 @@ def engine_fingerprint():
     constants = {}
     for module in (core.dc, core.ec, core.er, core.cooling_off):
         for name, value in vars(module).items():
+            if module is core.er and name == "PROVE_IT_P2_ARM_GAIN_PCT":
+                # Effective configuration is independently fingerprinted on every checkpoint.
+                continue
             if name.isupper() and isinstance(value, (str, int, float, bool, list, tuple, dict, type(None))):
                 constants[f"{module.__name__}.{name}"] = _json(value)
     return _digest(dict(files={p: hashlib.sha256((root / p).read_bytes()).hexdigest()
@@ -449,7 +452,8 @@ def replay_window(data, *, decision_config=None, exit_config=None, disable_ai_ve
     state = restore(data["window_checkpoint"])
     engine = _engine(state)
     engine.cfg = core.dc.DecisionConfig(**(decision_config or data["decision_config"]))
-    engine.exit_cfg = core.ec.ExitConfig(**(exit_config or data["exit_config"]))
+    engine.exit_cfg = core.exit_config_snapshot(
+        exit_config if exit_config is not None else data["exit_config"], data["shared_exit_rules"])
     engine.disable_ai_veto = disable_ai_veto
     engine.cash = data["initial_cash"]
     engine.initial_equity = state["equity"]

@@ -338,6 +338,16 @@
         "live_settings_changed": false,
         "next_checkpoint": "2026-12-20"
       },
+      "calibration_followup": {
+        "date": "2026-12-04",
+        "adr": "decisions/2026-12-04_evidence-led-profitable-calibration.md",
+        "request_id": "review-2026-12-04-proveit-arm3",
+        "experiment_name": "nov2026_proveit_arm3",
+        "candidate": {"exit_config": {"prove_it_p2_arm_gain_pct": 0.03}},
+        "scope": "Research-only request seeded once by the upgraded worker; old review evidence is preserved as provenance, never counted as future evaluation.",
+        "promotion": "Positive after-cost candidate profit plus existing improvement/risk limits, complete fixed future observations, explicit artifact approval and separate operator deployment.",
+        "production_applied": false
+      },
       "fed_by": [
         "exit-shadow-log"
       ]

@@ -13,11 +13,19 @@ winner damage, concentration checks and remaining requirements.
 
 **Approved parameter overlays:** thresholds here describe defaults unless
 operator configuration or `approved_strategy.env` overrides them. Calibration
-artifacts support the armed-exit deadline and scale-out parameters, not Prove-It
-or trailing tiers. Testing a scale-out toggle requires investigation approval.
+artifacts support the armed-exit deadline, scale-out parameters and the Prove-It
+Phase 2 arming gain (`PROVE_IT_P2_ARM_GAIN_PCT`, default `0.02`); other Prove-It
+bands/floors and trailing tiers remain unsupported. The +3% arming hypothesis
+from the November review is queued for research, not applied to live trading.
+Testing a scale-out toggle requires investigation approval.
 The dashboard receives the supported deployed exit values from the backend.
 See [interactive calibration](interactive_calibration.md) and
 `decisions/2026-10-03_interactive-self-calibration.md`.
+
+Calibration requires positive after-cost candidate profit on its fixed future
+window as well as relative improvement and risk limits. Historical review
+observations are retained as provenance, never counted as new validation.
+See `decisions/2026-12-04_evidence-led-profitable-calibration.md` for why.
 
 **Protect-only operation:** switching new real buys OFF in the dashboard leaves
 real position monitoring, stop management, protective exits and reconciliation

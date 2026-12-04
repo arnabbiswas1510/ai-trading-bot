@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithEsbuild } from 'vite';
-import { experimentFields } from '../src/lib/calibrationResearch.js';
+import { experimentFields, metricText, positiveProfitGate } from '../src/lib/calibrationResearch.js';
 import { dailyHealthIssue, healthCheckIds, healthLabels, healthScopes, healthTime, loadDailyHealth } from '../src/lib/calibrationHealth.js';
 import {
   activityPageValid, activityRows, benchmarkView, calibrationTabs, campaignProgress,
   contributionRows, initialCampaign, metricDelta, recordedEquity, sortedTrials,
-  riskMetricsView,
+  campaignSummary, riskMetricsView,
 } from '../src/lib/calibrationDashboard.js';
 
 const baseline = { name: 'baseline', status: 'modeled', settings_diff: [],
@@ -87,6 +87,78 @@ const inbox = readFileSync(new URL('../src/components/CalibrationResearchView.js
 assert.match(inbox, /\[focusProposalId, focusRequest\]/);
 assert.match(inbox, /setDownloadDetails\(\{ proposalId: proposal\.id,/,
   'Downloaded evidence must stay bound to the requested proposal, not a changed selection');
+const inboxCode = (await transformWithEsbuild(inbox.replace(/^import[\s\S]*?;\n/gm, '')
+  .replace(/export (?:default )?function/g, 'function'),
+  'CalibrationResearchView.jsx', { loader: 'jsx', jsx: 'transform' })).code
+  .replace(/\b(useState|useId)\(/g, 'React.$1(');
+const { CampaignCompletion, ResearchEvidence, ResearchTimeline, FollowupExperiment } = new Function(
+  'React', 'campaignSummary', 'metricText', 'positiveProfitGate', 'experimentFields',
+  `${inboxCode};return { CampaignCompletion, ResearchEvidence, ResearchTimeline, FollowupExperiment };`,
+)(React, campaignSummary, metricText, positiveProfitGate, experimentFields);
+const renderPanel = (component, props) => renderToStaticMarkup(React.createElement(component, props));
+const timelineHtml = renderPanel(ResearchTimeline, { settings: {
+  training_sessions: 5, evaluation_sessions: 10, risk_policy: { min_completed_positions: 10, min_distinct_sessions: 10 },
+} });
+assert.match(timelineHtml, /at least 15 complete sessions from scratch/);
+assert.match(timelineHtml, /not calendar days/);
+assert.match(timelineHtml, /no calendar guarantee/);
+assert.match(renderPanel(ResearchTimeline, { settings: { training_sessions: 2, evaluation_sessions: 3 } }), /at least 5 complete sessions/);
+assert.match(renderPanel(ResearchTimeline, {}), /requirements are unavailable/);
+assert.match(renderPanel(FollowupExperiment, {}), /Phase 2 arming gain \(fraction; .03 means \+3%\)/);
+const historical = { scope: 'historical_hypothesis_not_holdout', source: 'decisions/november-review.md',
+  sale_rows: 68, positions: 67, last_exit: '2026-09-29', rationale: 'Retest the arming gain', limitations: ['Historical sample only'] };
+const historicalHtml = renderPanel(ResearchEvidence, { proposal: { request: { research_evidence: historical } } });
+assert.match(historicalHtml, /november-review\.md/);
+assert.match(historicalHtml, /Historical sample only/);
+assert.match(historicalHtml, /NOT the reserved future evaluation/);
+assert.match(historicalHtml, /not promised future profits/);
+assert.doesNotMatch(renderPanel(ResearchEvidence, { proposal: {
+  artifact: { frozen: {} }, request: { research_evidence: historical },
+} }), /november-review\.md/, 'Do not substitute mutable request evidence into an old frozen campaign');
+const finalCampaign = structuredClone(proposal);
+finalCampaign.status = 'ready';
+Object.assign(finalCampaign.artifact, { evaluation_complete: true,
+  research_evidence: [historical], evidence_deadline: '2026-10-07T13:30:00Z',
+  completion: { outcome: 'qualified', reason: 'All future checks passed', at: '2026-10-07T00:00:00Z' } });
+finalCampaign.artifact.frozen.settings = { risk_policy: { min_completed_positions: 10 } };
+finalCampaign.artifact.evaluation.eligibility = { eligible: true, reasons: [] };
+finalCampaign.artifact.evaluation.evaluation.holdout.sessions = finalCampaign.artifact.evaluation_sessions;
+finalCampaign.artifact.evaluation.evaluation.baseline.summary.n_completed_positions = 11;
+finalCampaign.artifact.evaluation.evaluation.frozen_candidate.summary.n_completed_positions = 10;
+assert.match(campaignSummary(finalCampaign).outcome, /Qualified — awaiting explicit approval/);
+const tooFewPositions = structuredClone(finalCampaign);
+tooFewPositions.artifact.evaluation.evaluation.frozen_candidate.summary.n_completed_positions = 2;
+assert.doesNotMatch(campaignSummary(tooFewPositions).outcome, /^Qualified/);
+assert.ok(campaignSummary(tooFewPositions).blockers.some((reason) => /Candidate needs 8 more/.test(reason)));
+const completionHtml = renderPanel(CampaignCompletion, { proposal: finalCampaign });
+assert.match(completionHtml, /Fixed evaluation end date: 2026-10-06/);
+assert.match(completionHtml, /Reference completed positions: 11 \/ 10/);
+assert.match(completionHtml, /Candidate completed positions: 10 \/ 10/);
+assert.match(completionHtml, /2 \/ 2 complete sessions/);
+assert.match(completionHtml, /Approval never proves that deployment occurred/);
+assert.match(completionHtml, /Evidence submission deadline/);
+assert.match(completionHtml, /adds no evaluation sessions/);
+assert.match(renderPanel(ResearchEvidence, { proposal: finalCampaign }), /Frozen historical hypothesis evidence/);
+assert.match(renderPanel(ResearchEvidence, { proposal: finalCampaign }), /Historical source 1/);
+assert.match(renderPanel(ResearchEvidence, { proposal: finalCampaign }), /november-review\.md/);
+assert.match(renderPanel(ResearchEvidence, { proposal: { artifact: { frozen: {}, research_evidence: [] } } }), /not recorded/);
+const approvedCampaign = { ...finalCampaign, status: 'approved' };
+assert.match(campaignSummary(approvedCampaign).outcome, /deployment NOT verified/);
+const oldCampaign = structuredClone(finalCampaign);
+delete oldCampaign.artifact.completion;
+assert.match(campaignSummary(oldCampaign).outcome, /Qualified — awaiting explicit approval/);
+oldCampaign.artifact.evaluation.evaluation.frozen_candidate.summary.net_profit = -20;
+assert.doesNotMatch(campaignSummary(oldCampaign).outcome, /^Qualified/);
+const incompleteCampaign = structuredClone(proposal);
+incompleteCampaign.status = 'blocked';
+incompleteCampaign.artifact.completion = { outcome: 'inconclusive', reason: 'Missing final session', at: '2026-10-07T00:00:00Z' };
+const incompleteHtml = renderPanel(CampaignCompletion, { proposal: incompleteCampaign });
+assert.match(incompleteHtml, /Inconclusive — no recommendation/);
+assert.match(incompleteHtml, /Missing final session/);
+assert.match(incompleteHtml, /1 reserved sessions still lack evaluated evidence/);
+assert.match(campaignSummary({ ...oldCampaign, status: 'no_change' }).outcome, /No change/);
+assert.match(campaignSummary({ ...proposal, status: 'blocked' }).outcome, /Blocked/);
+assert.equal(campaignSummary({ request: {} }), null);
 
 // Compile the actual JSX with the existing build tool and render its read-only panels.
 const source = readFileSync(new URL('../src/components/CalibrationDashboard.jsx', import.meta.url), 'utf8');
@@ -98,14 +170,15 @@ const { code } = await transformWithEsbuild(withoutImports, 'CalibrationDashboar
 const mockComponent = () => null;
 const names = ['React', 'experimentFields', 'benchmarkView', 'campaignProgress', 'metricDelta', 'sortedTrials',
   'finiteNumber', 'metricText', 'heartbeatLabel', 'Activity', 'Download', 'FlaskConical', 'RefreshCw',
-  'ResponsiveContainer', 'BarChart', 'CartesianGrid', 'XAxis', 'YAxis', 'Tooltip', 'ReferenceLine', 'Bar', 'CalibrationRiskMetrics'];
+  'ResponsiveContainer', 'BarChart', 'CartesianGrid', 'XAxis', 'YAxis', 'Tooltip', 'ReferenceLine', 'Bar', 'CalibrationRiskMetrics',
+  'positiveProfitGate', 'CampaignCompletion', 'ResearchEvidence', 'ResearchTimeline'];
 // Hooks reference the imported useState binding, supplied without adding a testing dependency.
 const renderSource = code.replace(/\buseState\(/g, 'React.useState(');
 const { Benchmarks: RenderBenchmarks, Overview } = new Function(...names, `${renderSource}; return { Benchmarks, Overview };`)(
   React, experimentFields, benchmarkView, campaignProgress, metricDelta, sortedTrials,
   (v) => typeof v === 'number' && Number.isFinite(v) ? v : null,
   (v, cash) => typeof v === 'number' && Number.isFinite(v) ? cash ? `$${v.toFixed(2)}` : String(v) : 'Unavailable',
-  () => '', ...Array(13).fill(mockComponent),
+  () => '', ...Array(13).fill(mockComponent), positiveProfitGate, CampaignCompletion, ResearchEvidence, ResearchTimeline,
 );
 const resource = { data: { proposal }, loading: false, error: '', updated: '2026-10-03T16:00:00Z' };
 const html = renderToStaticMarkup(React.createElement(RenderBenchmarks, { resource, onReview() {} }));
@@ -115,6 +188,9 @@ assert.match(html, /Missing price/);
 assert.doesNotMatch(html, /9999/);
 assert.match(html, /armed_exit_deadline_hours/);
 assert.match(html, /Armed exit deadline \(hours\)/);
+assert.match(html, /Candidate after-cost net profit — hard gate/);
+assert.match(html, /mandatory, not configurable/);
+assert.match(html, /Losing less than the recorded rules is not enough/);
 const missingHtml = renderToStaticMarkup(React.createElement(RenderBenchmarks, { resource: { ...resource, data: { proposal: waiting } }, onReview() {} }));
 assert.match(missingHtml, /comparable modeled pair is not available/);
 const errorResource = { data: null, error: 'Service offline', loading: false, updated: null };

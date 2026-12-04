@@ -57,7 +57,7 @@ THE DECISION SEQUENCE (order is contractual — mirrors monitoring.py L88–345)
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import exit_rules as er
 
@@ -109,9 +109,9 @@ class ExitConfig:
     Built from the live ``execution_agent`` module via ``config_from_module`` so
     production uses production constants, while a backtest can construct its own
     to sweep them. Passing a snapshot (not the live module) keeps the decision
-    pure and its inputs explicit. The Prove-It band/floor/tier constants are NOT
-    snapshotted here — they are read inside ``exit_rules`` at call time, which is
-    the single source both the live path and this module already share.
+    pure and its inputs explicit. Phase 2 arming is per-strategy. Other
+    band/floor/tier constants are NOT snapshotted here — they are read inside
+    ``exit_rules`` at call time, which is the single source both paths share.
     """
     armed_exit_deadline_hours: float
     stop_loss_pct: float
@@ -120,6 +120,7 @@ class ExitConfig:
     scale_out_trigger_pct: float
     scale_out_fraction: float
     prove_it_p2_floor_pct: float
+    prove_it_p2_arm_gain_pct: float = field(default_factory=lambda: er.PROVE_IT_P2_ARM_GAIN_PCT)
 
 
 def config_from_module(ea) -> ExitConfig:
@@ -132,6 +133,7 @@ def config_from_module(ea) -> ExitConfig:
         scale_out_trigger_pct=ea.SCALE_OUT_TRIGGER_PCT,
         scale_out_fraction=ea.SCALE_OUT_FRACTION,
         prove_it_p2_floor_pct=ea.PROVE_IT_P2_FLOOR_PCT,
+        prove_it_p2_arm_gain_pct=ea.PROVE_IT_P2_ARM_GAIN_PCT,
     )
 
 
@@ -220,7 +222,8 @@ def evaluate_exit(pos: dict, ctx: ExitContext, cfg: ExitConfig) -> ExitDecision:
         prove_it_level, prove_it_phase = None, "power-hold"
     else:
         prove_it_level, prove_it_phase = er.prove_it_stop_level(
-            pos, buy_price, ctx.days_held, highest_unrealized_pct
+            pos, buy_price, ctx.days_held, highest_unrealized_pct,
+            prove_it_p2_arm_gain_pct=cfg.prove_it_p2_arm_gain_pct,
         )
 
     sell_state = er.sell_state_code(pos, prove_it_phase, power_held,
@@ -278,7 +281,8 @@ def evaluate_exit(pos: dict, ctx: ExitContext, cfg: ExitConfig) -> ExitDecision:
         )
 
     desired_hard = er.hard_stop_price(pos, buy_price, highest_unrealized_pct,
-                                      power_held, ctx.days_held)
+                                      power_held, ctx.days_held,
+                                      prove_it_p2_arm_gain_pct=cfg.prove_it_p2_arm_gain_pct)
     stored_hard = float(pos.get("hard_stop_price") or 0.0)
     desired_hard = er.safe_hard_stop(desired_hard, current_price, stored_hard)
 

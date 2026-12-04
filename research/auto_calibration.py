@@ -31,7 +31,8 @@ RISK_FIELDS = {
 }
 BASIS = (
     "After-cost modeled candidate equity versus the modeled recorded-configuration "
-    "baseline, NOT real-account P&L. Passing a numeric research policy is not proof "
+    "baseline, NOT real-account P&L. Candidate net profit must also be strictly positive "
+    "after modeled costs. Passing a numeric research policy is not proof "
     "of profitability or permission to deploy; exact human approval remains required."
 )
 SMALL_SAMPLE = (
@@ -349,6 +350,11 @@ def assess_evaluation(result, policy=None):
             baseline_net_profit_usd=b["net_profit"], candidate_net_profit_usd=c["net_profit"],
         )
         calibration.canonical(metrics)
+        if c["net_profit"] <= 0:
+            reasons.append(
+                f"Candidate after-cost net profit ${c['net_profit']:.2f} must be greater than $0; "
+                "losing less than the reference strategy does not qualify."
+            )
         if policy:
             checks = [
                 (b_count >= policy["min_completed_positions"],

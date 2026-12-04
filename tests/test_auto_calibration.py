@@ -215,6 +215,21 @@ def test_risk_policy_uses_positive_total_not_misleading_net_denominator(policy):
     assert result["warnings"] and result["requires_manual_approval"]
     assert not result["live_changes_allowed"]
 
+@pytest.mark.parametrize("profit", [-500, 0, 0.01])
+def test_positive_after_cost_profit_is_required_even_when_relative_gain_passes(policy, profit):
+    result = modeled_result()
+    # Shift both portfolios equally; all relative gains and risk limits still pass.
+    shift = profit - result["frozen_candidate"]["summary"]["net_profit"]
+    for key in ("baseline", "frozen_candidate"):
+        summary = result[key]["summary"]
+        summary["all_ticker_window_net"]["C"] += shift
+        summary["final_equity_net"] += shift
+        summary["net_profit"] += shift
+    assessed = automatic.assess_evaluation(result, policy)
+    assert assessed["eligible"] is (profit > 0), assessed["reasons"]
+    assert assessed["metrics"]["net_improvement_usd"] == 150
+    assert any("must be greater than $0" in reason for reason in assessed["reasons"]) is (profit <= 0)
+
 
 @pytest.mark.parametrize("which", ["baseline", "frozen_candidate"])
 def test_both_portfolios_need_independent_position_count(policy, which):

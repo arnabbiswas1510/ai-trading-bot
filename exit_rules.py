@@ -238,7 +238,8 @@ POWER_HOLD_TRAIL_PCT      = float(os.getenv("POWER_HOLD_TRAIL_PCT", 0.30))
 def hard_stop_price(pos: dict, buy_price: float,
                     highest_unrealized_pct: float,
                     power_held: bool = False,
-                    days_held: int = 0) -> float:
+                    days_held: int = 0, *,
+                    prove_it_p2_arm_gain_pct: float | None = None) -> float:
     """
     The absolute price a STATIC broker-side hard stop should rest at right now.
 
@@ -290,12 +291,14 @@ def hard_stop_price(pos: dict, buy_price: float,
     the widened trail (POWER_HOLD_TRAIL_PCT) can actually let the leader run —
     the same single exception the trailing stop already makes.
     """
+    arm_gain = (PROVE_IT_P2_ARM_GAIN_PCT if prove_it_p2_arm_gain_pct is None
+                else prove_it_p2_arm_gain_pct)
     disaster = buy_price * (1.0 - MAX_LOSS_PCT)
     if power_held or buy_price <= 0:
         return round(disaster, 2)
     if (PROVE_IT_ENABLED
             and prove_it_is_proven(pos, highest_unrealized_pct)
-            and highest_unrealized_pct >= PROVE_IT_P2_ARM_GAIN_PCT * 100.0):
+            and highest_unrealized_pct >= arm_gain * 100.0):
         floor = buy_price * (1.0 + PROVE_IT_P2_FLOOR_PCT)
         armed_floor = floor * (1.0 - PROVE_IT_BACKSTOP_SLACK_PCT)
         return round(max(disaster, armed_floor), 2)
@@ -484,7 +487,8 @@ def prove_it_p1_threshold_pct(days_held: int) -> float:
     return PROVE_IT_P1_LATER_PCT
 
 def prove_it_stop_level(pos: dict, buy_price: float, days_held: int,
-                        highest_unrealized_pct: float) -> tuple[float | None, str]:
+                        highest_unrealized_pct: float, *,
+                        prove_it_p2_arm_gain_pct: float | None = None) -> tuple[float | None, str]:
     """
     The price at which this position should be protected right now, and which
     phase produced it.
@@ -498,10 +502,12 @@ def prove_it_stop_level(pos: dict, buy_price: float, days_held: int,
     Returns (None, phase) when no Prove-It level applies — an unarmed Phase 2
     position is governed by the base trailing stop alone.
     """
+    arm_gain = (PROVE_IT_P2_ARM_GAIN_PCT if prove_it_p2_arm_gain_pct is None
+                else prove_it_p2_arm_gain_pct)
     if not PROVE_IT_ENABLED or buy_price <= 0:
         return None, "disabled"
     if prove_it_is_proven(pos, highest_unrealized_pct):
-        if highest_unrealized_pct < PROVE_IT_P2_ARM_GAIN_PCT * 100.0:
+        if highest_unrealized_pct < arm_gain * 100.0:
             return None, "phase2-unarmed"
         return buy_price * (1.0 + PROVE_IT_P2_FLOOR_PCT), "phase2"
     return buy_price * (1.0 - prove_it_p1_threshold_pct(days_held)), "phase1"

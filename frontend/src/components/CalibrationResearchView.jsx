@@ -2,8 +2,9 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Download, FlaskConical, RefreshCw } from 'lucide-react';
 import { request } from './IntradayReplayView.jsx';
 import {
-  actionPayload, deploymentDownload, deploymentEligibility, experimentFields, experimentPayload, heartbeatLabel, metricText, riskFields, settingsPayload,
+  actionPayload, deploymentDownload, deploymentEligibility, experimentFields, experimentPayload, heartbeatLabel, metricText, positiveProfitGate, riskFields, settingsPayload,
 } from '../lib/calibrationResearch.js';
+import { campaignSummary } from '../lib/calibrationDashboard.js';
 
 const muted = { color: 'var(--text-muted)', fontSize: '0.82rem', lineHeight: 1.6 };
 const row = { display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' };
@@ -13,14 +14,75 @@ const text = (value) => value == null ? 'Unavailable'
 const label = (value) => String(value).replaceAll('_', ' ');
 const date = (value) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : 'Unavailable';
 
-function EvidenceFields({ value }) {
+function EvidenceFields({ value, expanded = false }) {
   if (!value || typeof value !== 'object') return <p style={muted}>{text(value)}</p>;
   return <dl style={muted}>{Object.entries(value).map(([key, item]) => <div key={key} style={{ marginBottom: '0.5rem' }}>
     <dt><strong>{label(key)}</strong></dt>
     <dd style={{ marginLeft: '1rem', overflowWrap: 'anywhere' }}>
-      {item != null && typeof item === 'object' ? <details><summary>Show recorded evidence</summary><EvidenceFields value={item} /></details> : text(item)}
+      {item != null && typeof item === 'object' ? <details open={expanded}><summary>Show recorded evidence</summary><EvidenceFields value={item} expanded={expanded} /></details> : text(item)}
     </dd>
   </div>)}</dl>;
+}
+
+export function ResearchEvidence({ proposal }) {
+  const frozen = Boolean(proposal?.artifact?.frozen);
+  const evidence = frozen ? proposal.artifact.research_evidence : proposal?.request?.research_evidence;
+  if (!evidence || (Array.isArray(evidence) && evidence.length === 0)) return <p style={muted}>Historical hypothesis source: not recorded{frozen ? ' in this frozen campaign' : ' on this request'}.
+    No historical result is inferred.</p>;
+  const sources = Array.isArray(evidence) ? evidence : [evidence];
+  return <section aria-label="Historical research evidence">
+    <h4>{frozen ? 'Frozen historical hypothesis evidence' : 'Request historical hypothesis evidence'}</h4>
+    <p style={muted}>Historical research motivates this candidate; it is NOT the reserved future evaluation.
+      Historical dollar improvements compare past exits, not promised future profits. Sale rows include partial sales and are not independent positions.</p>
+    {sources.map((source, index) => <div key={index}>
+      <p style={muted}><strong>Historical source {index + 1}:</strong> {text(source?.source)}</p>
+      <EvidenceFields value={source} expanded />
+    </div>)}
+  </section>;
+}
+
+export function ResearchTimeline({ settings }) {
+  const training = settings?.training_sessions;
+  const evaluation = settings?.evaluation_sessions;
+  const valid = Number.isInteger(training) && training > 0 && Number.isInteger(evaluation) && evaluation > 0;
+  return <section aria-label="Research timing before campaign freeze">
+    <h4>Before a candidate is frozen</h4>
+    <p style={muted}>{valid
+      ? `Current settings require ${training} complete training sessions, then ${evaluation} separate future evaluation sessions: at least ${training + evaluation} complete sessions from scratch.`
+      : 'Training and evaluation session requirements are unavailable; no completion date can be estimated.'}
+      {' '}Training chooses one candidate; the future window tests it unchanged. Only a frozen campaign has a fixed end date.
+      These are complete market sessions, not calendar days; capture gaps, restarts and too few completed positions can prevent a recommendation.</p>
+    <p style={muted}>Completed-position requirement on each side: {metricText(settings?.risk_policy?.min_completed_positions)}.
+      {' '}Minimum distinct evaluation sessions: {metricText(settings?.risk_policy?.min_distinct_sessions)}.
+      There is no calendar guarantee of a profitable candidate. A completed campaign can recommend no change or be inconclusive.</p>
+  </section>;
+}
+
+export function CampaignCompletion({ proposal }) {
+  const summary = campaignSummary(proposal);
+  if (!summary) return null;
+  const artifact = proposal.artifact;
+  return <section aria-label="Campaign deadline and outcome">
+    <h4>{summary.outcome}</h4>
+    <p><strong>Fixed evaluation end date: {artifact.evaluation_end ?? 'Unavailable'}.</strong>
+      {' '}This is the observation cutoff, not a promise of profit or deployment.</p>
+    <p style={muted}><strong>Evidence submission deadline:</strong> {date(artifact.evidence_deadline)}.
+      {' '}When recorded, this is the next exchange session opening after the fixed end date.
+      The overnight grace period allows ingestion of that fixed window; it adds no evaluation sessions.
+      Missing final evidence at the deadline makes the campaign inconclusive, not profitable.</p>
+    <p style={muted}>Reserved evaluation progress: {metricText(summary.progress?.completed)} / {metricText(summary.progress?.planned)} complete sessions.
+      {' '}Reference completed positions: {metricText(summary.baselinePositions)} / {metricText(summary.minimumPositions)} required.
+      {' '}Candidate completed positions: {metricText(summary.candidatePositions)} / {metricText(summary.minimumPositions)} required.
+      Partial sales do not count as fully closed positions.</p>
+    <p style={muted}><strong>Hard profit gate:</strong> candidate net profit {metricText(summary.profit.profit, true)}.
+      {' '}{summary.profit.reason}</p>
+    {summary.reason && <p style={muted}><strong>Recorded outcome reason:</strong> {summary.reason}
+      {' '}Recorded at: {date(summary.completedAt)}.</p>}
+    <h4>{artifact.completion ? 'Unmet requirements at completion' : 'Remaining evidence blockers'}</h4>
+    {summary.blockers.length ? <ul style={muted}>{summary.blockers.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+      : <p style={muted}>No evidence blockers recorded. Approval, current policy checks and operator deployment remain separate.
+        Approval never proves that deployment occurred.</p>}
+  </section>;
 }
 
 function SettingsDiff({ value }) {
@@ -30,7 +92,7 @@ function SettingsDiff({ value }) {
   }
   if (!Array.isArray(value)) return <EvidenceFields value={value} />;
   return <div className="table-container"><table><thead><tr><th>Parameter</th><th>Recorded old value</th><th>Proposed new value</th></tr></thead>
-    <tbody>{value.map((change, index) => <tr key={index}><th scope="row">{change.field ?? 'Unavailable'}</th>
+    <tbody>{value.map((change, index) => <tr key={index}><th scope="row">{experimentFields.find(([field]) => field === change.field)?.[1] ?? change.field ?? 'Unavailable'}</th>
       <td>{text(change.original)}</td><td>{text(change.effective)}</td></tr>)}</tbody></table></div>;
 }
 
@@ -59,7 +121,10 @@ function ProposalEvidence({ proposal }) {
   const trials = frozen.search_trials ?? selection.training_trials;
   const candidate = evaluation.frozen_candidate?.summary;
   const baseline = evaluation.baseline?.summary;
+  const profit = positiveProfitGate(proposal);
   return <>
+    <ResearchEvidence proposal={proposal} />
+    <CampaignCompletion proposal={proposal} />
     <h4>Simulation evidence — not live results</h4>
     <p style={muted}>Training selects a candidate. Evaluation tests that frozen candidate on separate later sessions.
       Missing evidence is unavailable, never a zero result. Small samples and profits concentrated in one ticker are not proof of a repeatable improvement.</p>
@@ -80,6 +145,9 @@ function ProposalEvidence({ proposal }) {
       ?? selection.training_trials?.find((trial) => trial.name === selection.frozen_experiment?.name)?.settings_diff} />
     <Metrics baseline={baseline} candidate={candidate} />
     <details open><summary>Risk checks and failure reasons</summary>
+      <p style={muted}><strong>Mandatory hard gate, separate from the configurable risk policy:</strong>
+        {' '}Candidate net_profit &gt; 0 after modeled costs in the future evaluation window.
+        {' '}{profit.reason} A positive improvement over a losing reference alone cannot qualify.</p>
       <p style={muted}>Eligibility: {artifact.evaluation?.eligibility?.eligible === true ? 'Passed recorded checks' : 'Not approved by recorded checks'}.
         A pass does not deploy or enable buys.</p>
       <EvidenceFields value={artifact.evaluation?.eligibility ?? null} />
@@ -178,11 +246,12 @@ function ResearchSettings({ settings, authorized, busy, onSave }) {
           value={value[key] ?? ''} onChange={(event) => change(key, event.target.value)} required />
       </div>)}</div>
       <p style={muted}>Training + evaluation cannot exceed 60 sessions.</p>
+      <ResearchTimeline settings={settings.value} />
       <label style={row}><input type="checkbox" checked={value.risk_policy != null}
         onChange={(event) => change('risk_policy', event.target.checked ? {} : null)} />Set explicit deployment-review risk policy</label>
       <p style={muted}>{value.risk_policy == null
         ? 'UNSET — exploratory mode only. No deployment artifact approval is possible.'
-        : 'Fill every threshold yourself; no sample-size or profit threshold is assumed. Zero maximum increases mean no worse drawdown and no worse worst-position loss. One percentage point means, for example, a decline rising from 5% to 6%.'}</p>
+        : 'Fill every relative-improvement and risk threshold yourself; no sample-size threshold is assumed. Independently, candidate net profit must be strictly above $0 after modeled costs in the future window. Zero maximum increases mean no worse drawdown and no worse worst-position loss. One percentage point means, for example, a decline rising from 5% to 6%.'}</p>
       {value.risk_policy != null && <div style={grid}>{riskFields.map(([key, title, min, max, integer]) => <div className="form-group" key={key}>
         <label htmlFor={`cal-risk-${key}`}>{title}</label>
         <input id={`cal-risk-${key}`} className="form-control" type="number" step={integer ? '1' : 'any'} min={min} max={max ?? undefined}
@@ -353,6 +422,7 @@ export default function CalibrationResearchView({ focusProposalId = '', focusReq
     {!inbox ? <p style={muted}>{loadError ? 'Research status could not be loaded.' : 'Loading research status…'}</p> : <>
       <p style={muted}><strong>{heartbeatLabel(inbox.health)}</strong> Last seen: {date(inbox.health?.last_seen_at)}.
         {inbox.health?.last_error && ` Last worker error: ${inbox.health.last_error}`}</p>
+      <ResearchTimeline settings={inbox.settings?.value} />
       <details><summary>Worker progress and blocking evidence</summary><EvidenceFields value={inbox.health?.metrics} /></details>
       <ResearchSettings settings={inbox.settings} authorized={authorized} busy={Boolean(busy)}
         onSave={(payload) => mutate('/api/calibration/settings', 'PUT', payload, 'settings')} />

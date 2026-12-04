@@ -121,6 +121,15 @@ $100 additional worst-position loss. Improvement must include at least three
 positive ticker contributors; one ticker may supply at most 50% of total positive
 improvement. This is exploratory, not a profitability guarantee or automatic
 permission to deploy. See [the production policy](docs/interactive_calibration.md#production-policy).
+
+Candidates must also make **strictly positive profit after modeled costs**; merely
+losing less than the recorded rules cannot qualify. The November +3% Phase 2 arm
+hypothesis is preserved and prioritized for research, not deployed. Each campaign
+has a fixed future window and an explicit qualified/no-change/inconclusive outcome;
+missing final evidence expires at the next exchange open without extending that
+window. A qualifying recommendation pauses new searches for human review.
+See `decisions/2026-12-04_evidence-led-profitable-calibration.md`.
+
 The shadow seed and quote reader share the recorder's supported quote transport;
 missing or stale inputs still block a usable experiment. The daily screening
 test gate installs its own complete dependency manifest, and

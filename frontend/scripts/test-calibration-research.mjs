@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   actionPayload, deploymentDownload, deploymentEligibility, experimentPayload, heartbeatLabel, metricText, parseFiniteInput,
-  settingsPayload,
+  positiveProfitGate, settingsPayload,
 } from '../src/lib/calibrationResearch.js';
 
 const policy = {
@@ -15,9 +15,21 @@ const settings = { revision: 7, value: {
 const proposal = { id: 'p1', status: 'ready', revision: 4, artifact_sha256: 'a'.repeat(64),
   artifact: { evaluation_complete: true, settings_revision: 7,
     frozen: { settings: settings.value, risk_policy_sha256: 'c'.repeat(64) },
-    evaluation: { eligibility: { eligible: true, reasons: [] } } } };
+    evaluation: { eligibility: { eligible: true, reasons: [] },
+      evaluation: { frozen_candidate: { status: 'modeled', summary: { net_profit: 25 } } } } } };
 
 assert.equal(deploymentEligibility(proposal, settings).eligible, true);
+for (const profit of [null, undefined, '100', NaN, Infinity, -1, 0]) {
+  const failed = structuredClone(proposal);
+  failed.artifact.evaluation.evaluation.frozen_candidate.summary.net_profit = profit;
+  assert.equal(deploymentEligibility(failed, settings).eligible, false);
+  assert.notEqual(positiveProfitGate(failed).passed, true);
+  assert.throws(() => actionPayload(failed, 'approve_deployment', '', settings));
+}
+assert.equal(positiveProfitGate(proposal).passed, true);
+const rejectedProfit = structuredClone(proposal);
+rejectedProfit.artifact.evaluation.evaluation.frozen_candidate.status = 'rejected';
+assert.equal(positiveProfitGate(rejectedProfit).profit, null);
 for (const value of [undefined, null, false, 'true', 1]) {
   assert.equal(deploymentEligibility({ ...proposal,
     artifact: { ...proposal.artifact, evaluation: { eligibility: { eligible: value } } } }, settings).eligible, false);
@@ -78,6 +90,8 @@ assert.deepEqual(actionPayload(proposal, 'comment', 'Do not deploy', settings), 
 });
 const experiment = experimentPayload('score_test', 'decision_config.min_trigger_score', '70');
 assert.deepEqual(experiment, { name: 'score_test', decision_config: { min_trigger_score: 70 } });
+assert.deepEqual(experimentPayload('nov2026_proveit_arm3', 'exit_config.prove_it_p2_arm_gain_pct', '.03'),
+  { name: 'nov2026_proveit_arm3', exit_config: { prove_it_p2_arm_gain_pct: 0.03 } });
 assert.deepEqual(actionPayload({ revision: 0 }, 'request_experiment', 'New independent request', settings, experiment), {
   expected_revision: 0, action: 'request_experiment', note: 'New independent request', experiment,
 });
@@ -100,6 +114,9 @@ for (const args of [
   ['score', 'exit_config.scale_out_enabled', '0'],
   ['score', 'disable_ai_veto', 'false'],
   ['score', 'live_entries_enabled', 'true'],
+  ['arm', 'exit_config.prove_it_p2_arm_gain_pct', '3'],
+  ['arm', 'exit_config.prove_it_p2_arm_gain_pct', '0'],
+  ['arm', 'exit_config.prove_it_p2_arm_gain_pct', ''],
 ]) assert.throws(() => experimentPayload(...args));
 assert.throws(() => actionPayload(proposal, 'request_experiment', '   ', settings));
 assert.deepEqual(actionPayload(proposal, 'request_experiment', 'Investigate a new rule; needs engineering', settings), {

@@ -95,7 +95,14 @@ export function positionExitConfig(pos) {
     const value = validObject ? num(raw[key]) : null;
     return value != null && value >= min && value <= max ? value : null;
   };
+  const legacyArm = validObject && !Object.prototype.hasOwnProperty.call(raw, 'prove_it_p2_arm_gain_pct');
+  const proveItArmGain = legacyArm ? RULES_CONFIG.PROVE_IT_P2_ARM_GAIN_PCT
+    : readNumber('prove_it_p2_arm_gain_pct', 0.005, 0.10);
   return {
+    proveItArmGain,
+    armSource: legacyArm ? `Legacy Phase 2 arming default (+${displayPercent(RULES_CONFIG.PROVE_IT_P2_ARM_GAIN_PCT)}%) — the portfolio API did not report this setting.`
+      : proveItArmGain == null ? 'Invalid reported Phase 2 arming setting — no default is substituted.'
+      : 'Uses the effective Phase 2 arming gain reported by the portfolio API.',
     deadlineHours: readNumber('armed_exit_deadline_hours', 0.25, 24),
     scaleEnabled: validObject && typeof raw.scale_out_enabled === 'boolean' ? raw.scale_out_enabled : null,
     scaleTrigger: readNumber('scale_out_trigger_pct', 0.005, 0.5),
@@ -145,7 +152,9 @@ export function proveItStopLevel(pos, daysHeld) {
   if (buy <= 0) return { level: null, phase: 'unknown' };
   if (proveItIsProven(pos)) {
     const peakPct = num(pos.highest_unrealized_pct) ?? 0;
-    if (peakPct < C.PROVE_IT_P2_ARM_GAIN_PCT * 100) return { level: null, phase: 'phase2-unarmed' };
+    const armGain = positionExitConfig(pos).proveItArmGain;
+    if (armGain == null) return { level: null, phase: 'phase2-unknown' };
+    if (peakPct < armGain * 100) return { level: null, phase: 'phase2-unarmed' };
     return { level: buy * (1 + C.PROVE_IT_P2_FLOOR_PCT), phase: 'phase2' };
   }
   return { level: buy * (1 - proveItP1ThresholdPct(daysHeld)), phase: 'phase1' };
@@ -350,15 +359,17 @@ export function evaluatePositionRules(pos, daysHeld, daysSinceHwm, calendarDaysH
   {
     const { level, phase } = proveItStopLevel(pos, daysHeld);
     const latch    = pos.closed_above_entry;
-    const proven   = phase === 'phase2' || phase === 'phase2-unarmed';
+    const proven   = proveItIsProven(pos);
     const bandPct  = proveItP1ThresholdPct(daysHeld) * 100;
-    const armGain  = C.PROVE_IT_P2_ARM_GAIN_PCT * 100;
+    const armGain  = runtime.proveItArmGain == null ? null : runtime.proveItArmGain * 100;
     const floorPct = C.PROVE_IT_P2_FLOOR_PCT * 100;
     const away     = level != null ? pctAway(price, level) : null;
 
-    const base = proven
+    const base = proven && armGain == null
+      ? 'The reported Phase 2 arming gain is missing or invalid; no give-back arming status or floor is inferred. '
+      : proven
       ? `This position CLOSED above its $${buy.toFixed(2)} entry, so it earned patience. `
-        + `Phase 2 anchors to the peak: once the gain has reached +${armGain.toFixed(1)}% the floor arms at `
+        + `Phase 2 anchors to the peak: once the gain has reached +${displayPercent(runtime.proveItArmGain)}% the floor arms at `
         + `${floorPct.toFixed(1)}% of entry and a trade that went green is not allowed to become a real loss. `
       : `This position has never CLOSED above its $${buy.toFixed(2)} entry, so the breakout is unproven. `
         + `Phase 1 anchors to entry: ${(C.PROVE_IT_P1_DAY0_PCT * 100).toFixed(1)}% below it on the entry day, `
@@ -378,7 +389,11 @@ export function evaluatePositionRules(pos, daysHeld, daysSinceHwm, calendarDaysH
     const degraded = latchMissing && proven;
 
     let state, headline, detail;
-    if (degraded && !powerHold) {
+    if (proven && armGain == null && !powerHold) {
+      state = STATE.DEGRADED;
+      headline = 'Phase 2 arming status unavailable — invalid runtime settings';
+      detail = base + (latchMissing ? 'The closed-above-entry latch is also missing. ' : '') + mechanism;
+    } else if (degraded && !powerHold) {
       state = STATE.DEGRADED;
       headline = 'DISARMED by an intraday poke above entry';
       detail = 'The `closed_above_entry` column is missing, so the phase is being guessed from '
@@ -391,7 +406,7 @@ export function evaluatePositionRules(pos, daysHeld, daysSinceHwm, calendarDaysH
       detail = base + 'Power Hold has widened the trail deliberately; a leader that far ahead is nowhere near this level.';
     } else if (phase === 'phase2-unarmed') {
       state = STATE.PENDING;
-      headline = `Floor arms at +${armGain.toFixed(1)}% peak · peak is +${peakPct.toFixed(2)}%`;
+      headline = `Floor arms at +${displayPercent(runtime.proveItArmGain)}% peak · peak is +${peakPct.toFixed(2)}%`;
       detail = base + 'Below the arming gain a floor would sit inside ordinary noise, so only the base trailing '
         + 'stop applies for now.\n' + mechanism;
     } else if (level != null && price <= level) {
@@ -412,7 +427,7 @@ export function evaluatePositionRules(pos, daysHeld, daysSinceHwm, calendarDaysH
 
     rules.push({
       id: 'prove_it', tier: 'T1', name: `Prove-It Stop (${proven ? 'Phase 2 — proven' : 'Phase 1 — unproven'})`,
-      state, headline, detail,
+      state, headline, detail: `${detail} ${runtime.armSource}`,
       level: level ?? null,
       levelLabel: level != null ? (proven ? 'Floor at' : 'Fires at') : null,
       distancePct: away,
@@ -542,10 +557,15 @@ export function evaluatePositionRules(pos, daysHeld, daysSinceHwm, calendarDaysH
       key: 'PROVE_IT_P1', label: `D${daysHeld} · Unproven`, color: '#3b82f6',
       note: `Never closed above entry — a ${band}% reverse from entry arms an exit.`,
     };
-  } else if (peakPct < C.PROVE_IT_P2_ARM_GAIN_PCT * 100) {
+  } else if (runtime.proveItArmGain == null) {
+    phase = {
+      key: 'PROVE_IT_P2_UNKNOWN', label: `D${daysHeld} · Arming unavailable`, color: '#f97316',
+      note: 'The reported Phase 2 arming gain is missing or invalid; whether the give-back floor is armed cannot be determined.',
+    };
+  } else if (peakPct < runtime.proveItArmGain * 100) {
     phase = {
       key: 'PROVE_IT_P2_UNARMED', label: `D${daysHeld} · Proven`, color: '#0ea5e9',
-      note: `Closed above entry, but the peak has not reached +${(C.PROVE_IT_P2_ARM_GAIN_PCT * 100).toFixed(1)}% `
+      note: `Closed above entry, but the peak has not reached +${displayPercent(runtime.proveItArmGain)}% `
           + 'so the give-back floor has not armed — the trailing stop is the protection.',
     };
   } else if (daysHeld >= C.RANK_REPLACE_MIN_DAYS) {
@@ -828,12 +848,19 @@ export function buildLifecycle(pos, evald, daysHeld, daysSinceHwm) {
                 + 'Only a CLOSE counts — an intraday poke above entry does not promote it.',
           tone: 'good',
         });
-      } else if (peakPct < C.PROVE_IT_P2_ARM_GAIN_PCT * 100) {
-        const armPrice = buy * (1 + C.PROVE_IT_P2_ARM_GAIN_PCT);
+      } else if (runtime.proveItArmGain == null) {
+        next.push({
+          key: 'next_phase', icon: '⚠️', when: 'Unavailable',
+          label: 'Give-back arming threshold unavailable',
+          detail: 'The reported Phase 2 arming gain is missing or invalid; no arming price is inferred.',
+          tone: 'bad',
+        });
+      } else if (peakPct < runtime.proveItArmGain * 100) {
+        const armPrice = buy * (1 + runtime.proveItArmGain);
         next.push({
           key: 'next_phase',
           icon: '🔒',
-          when: `At $${armPrice.toFixed(2)} (+${(C.PROVE_IT_P2_ARM_GAIN_PCT * 100).toFixed(1)}% peak)`,
+          when: `At $${armPrice.toFixed(2)} (+${displayPercent(runtime.proveItArmGain)}% peak)`,
           label: 'Give-back floor arms',
           detail: `A floor locks in at $${(buy * (1 + C.PROVE_IT_P2_FLOOR_PCT)).toFixed(2)}, so a trade that `
                 + 'went green cannot turn into a real loss.',

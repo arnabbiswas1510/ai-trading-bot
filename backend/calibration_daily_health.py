@@ -401,7 +401,7 @@ def assess_worker(rows, w, name):
     if name != "observer":
         require(state in ("healthy", "ok", "running", "waiting", "error", "upload_error", "blocked", "disabled",
                           "waiting_for_data", "waiting_for_holdout", "deferred", "researching",
-                          "no_change", "evaluating", "ready"))
+                          "no_change", "evaluating", "ready", "awaiting_approval"))
         if state in ("error", "upload_error", "blocked"):
             status = "fail"
             details.append("worker reports an error/blocked state")
@@ -432,7 +432,8 @@ def assess_worker(rows, w, name):
             if not fresh(row.get("last_persisted_at"), w.now):
                 status = "fail"
                 details.append("no persisted output within 10 minutes during market hours")
-    elif state in ("disabled", "waiting", "waiting_for_data", "waiting_for_holdout", "deferred", "researching"):
+    elif state in ("disabled", "waiting", "waiting_for_data", "waiting_for_holdout",
+                   "deferred", "researching", "awaiting_approval"):
         if status == "pass":
             status = "wait"
         details.append({
@@ -442,6 +443,7 @@ def assess_worker(rows, w, name):
             "waiting_for_holdout": "worker is waiting for reserved future-session observations",
             "deferred": "campaign is deferred for operator review",
             "researching": "research computation is in progress",
+            "awaiting_approval": "a completed recommendation awaits human review; nothing is deployed",
         }[state])
     return check(identifier, title, status, "Current state only: " + ("; ".join(details) or "recent heartbeat, no recorded errors."),
                  "" if status == "pass" else "Inspect current worker diagnostics and queue; do not infer selected-session coverage from liveness.",

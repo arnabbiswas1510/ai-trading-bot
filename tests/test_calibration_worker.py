@@ -14,6 +14,7 @@ from test_shadow_calibration import training_and_holdout
 def isolate_diagnostic_analytics(monkeypatch):
     monkeypatch.setattr(worker, "build_risk_report", Mock(return_value={
         "version": 1, "status": "partial", "reference_snapshot": {"fixture": True}}))
+    monkeypatch.setattr(worker, "evidence_requests", lambda: [])
 
 
 class MemoryStore:
@@ -42,7 +43,7 @@ class MemoryStore:
     def research_queue(self):
         return [{key: copy.deepcopy(value) for key, value in row.items() if key != "artifact"}
                 for row in self.rows.values()
-                if row["status"] in ("evaluating", "deferred", "investigation_approved")]
+                if row["status"] in ("evaluating", "deferred", "investigation_approved", "ready")]
 
     def risk_retry_queue(self):
         return [{"id": row["id"]} for row in self.rows.values()
@@ -261,7 +262,7 @@ def test_edited_risk_policy_cannot_qualify_observed_results(setup, monkeypatch):
     store, datasets = setup
     worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03")).step()
     row = next(iter(store.rows.values()))
-    datasets.completed_sessions.return_value = ["2026-10-09"]
+    datasets.completed_sessions.return_value = row["artifact"]["evaluation_sessions"]
     monkeypatch.setattr(worker.calibrate_intraday, "validate_dataset",
                         lambda _: {"observed_start": "2026-10-05T13:30:00+00:00"})
     monkeypatch.setattr(auto_calibration, "evaluate_selection", lambda *_: {
@@ -315,6 +316,103 @@ def test_approved_rule_request_is_linked_and_not_silently_deployed(setup, monkey
     child = next(row for row in store.rows.values() if row.get("parent_id") == request["id"])
     assert child["status"] == "evaluating"
     assert store.rows[request["id"]]["request"]["campaign_id"] == child["id"]
+
+def test_reviewed_hypothesis_is_seeded_once_and_preserves_operator_decisions(setup, monkeypatch):
+    store, datasets = setup
+    evidence = {"source": "review.md", "scope": "historical_hypothesis_not_holdout"}
+    row = {
+        "id": "review-lead", "kind": "parameter", "title": "Reviewed lead",
+        "status": "investigation_approved", "artifact": {},
+        "request": {"experiment": {"name": "reviewed", "decision_config": {"min_trigger_score": 70}},
+                    "research_evidence": evidence},
+    }
+    monkeypatch.setattr(worker, "evidence_requests", lambda: [copy.deepcopy(row)])
+    instance = worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03"))
+    instance.step()
+    child = next(p for p in store.rows.values() if p.get("parent_id") == row["id"])
+    assert child["artifact"]["research_evidence"] == [evidence]
+    assert store.rows[row["id"]]["request"]["research_evidence"] == evidence
+    assert child["artifact"]["frozen"] == frozen(store.config["value"])
+    store.rows[row["id"]].update(status="rejected")
+    before = copy.deepcopy(store.rows[row["id"]])
+    instance._seed_research_evidence()
+    assert store.rows[row["id"]] == before
+    assert len(store.rows) == 2
+
+
+def test_reviewed_arm_hypothesis_has_provenance_but_no_deployment_permission():
+    from research.calibration_hypotheses import evidence_requests
+    row = evidence_requests()[0]
+    assert row["request"]["experiment"]["exit_config"]["prove_it_p2_arm_gain_pct"] == 0.03
+    evidence = row["request"]["research_evidence"]
+    assert evidence["sale_rows"] == 68
+    assert evidence["scope"] == "historical_hypothesis_not_holdout"
+    assert row["status"] == "investigation_approved" and "approval" not in row
+    row["request"]["research_evidence"]["sale_rows"] = 0
+    assert evidence_requests()[0]["request"]["research_evidence"]["sale_rows"] == 68
+
+
+def test_ready_recommendation_pauses_search_until_operator_review(setup):
+    store, datasets = setup
+    store.create_proposal({"id": "qualified", "status": "ready", "artifact": {}})
+    worker.Worker(store, datasets).step()
+    assert store.health["status"] == "awaiting_approval"
+    datasets.load.assert_not_called()
+    assert len(store.rows) == 1
+
+
+def test_evidence_deadline_uses_next_exchange_open_including_holiday():
+    assert worker.evidence_deadline("2026-10-09") == stamp("2026-10-12", "13:30")
+    assert worker.evidence_deadline("2026-11-25") == stamp("2026-11-27", "14:30")
+
+
+@pytest.mark.parametrize("days", [[], ["2026-10-05"], ["2026-10-05", "2026-10-09"]])
+def test_missing_final_evidence_ends_inconclusive_without_extending_window(setup, days):
+    store, datasets = setup
+    worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03")).step()
+    row = next(iter(store.rows.values()))
+    original = copy.deepcopy(row["artifact"])
+    datasets.completed_sessions.return_value = days
+    datasets.export.reset_mock()
+    worker.Worker(store, datasets, clock=lambda: stamp("2026-10-12", "13:30")).step()
+    result = store.proposal(row["id"])
+    assert result["status"] == "blocked"
+    assert result["artifact"]["completion"]["outcome"] == "inconclusive"
+    assert result["artifact"]["evaluation_end"] == original["evaluation_end"]
+    assert result["artifact"]["frozen"] == original["frozen"]
+    assert result["artifact"]["last_evaluated_session"] == original["last_evaluated_session"]
+    datasets.export.assert_not_called()
+
+
+def test_missing_source_after_deadline_is_terminal_not_endless_waiting(setup):
+    store, datasets = setup
+    worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03")).step()
+    datasets.load.side_effect = worker.WaitingForData("Checkpoint still unpublished")
+    worker.Worker(store, datasets, clock=lambda: stamp("2026-10-12", "13:30")).step()
+    result = next(iter(store.rows.values()))
+    assert result["status"] == "blocked"
+    assert "Checkpoint" in result["artifact"]["completion"]["reason"]
+
+
+@pytest.mark.parametrize("eligible,reasons,outcome", [
+    (True, [], "qualified"),
+    (False, ["Candidate after-cost net profit $-50.00 must be greater than $0"], "no_change"),
+    (False, ["Candidate completed positions 2 below required 10"], "inconclusive"),
+])
+def test_final_campaign_records_a_concrete_outcome(setup, monkeypatch, eligible, reasons, outcome):
+    store, datasets = setup
+    worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03")).step()
+    row = next(iter(store.rows.values()))
+    datasets.completed_sessions.return_value = row["artifact"]["evaluation_sessions"]
+    monkeypatch.setattr(worker.calibrate_intraday, "validate_dataset",
+                        lambda _: {"observed_start": "2026-10-05T13:30:00+00:00"})
+    monkeypatch.setattr(auto_calibration, "evaluate_selection", lambda *_: {
+        "evaluation": {}, "eligibility": {"eligible": eligible, "reasons": reasons}})
+    worker.Worker(store, datasets, clock=lambda: stamp("2026-10-09")).step()
+    result = store.proposal(row["id"])
+    assert result["artifact"]["evaluation_complete"]
+    assert result["artifact"]["completion"]["outcome"] == outcome
+    assert result["status"] == ("ready" if eligible else "no_change")
 
 
 def test_unapproved_rule_does_not_enter_parameter_sweep(setup, monkeypatch):

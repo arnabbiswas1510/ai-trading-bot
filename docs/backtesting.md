@@ -68,6 +68,16 @@ require a separate approved deployment artifact. See
 [interactive calibration](interactive_calibration.md) and
 `decisions/2026-10-03_interactive-self-calibration.md`.
 
+Calibration retains reviewed historical hypotheses as prioritized requests,
+including the November +3% Phase 2 arm candidate. Those already inspected rows
+never substitute for a new future evaluation window. Eligibility requires positive
+candidate profit after modeled costs as well as the existing relative-improvement
+and risk gates. Fixed windows end qualified, no-change or inconclusive; missing
+final evidence cannot keep a campaign waiting past the next exchange open.
+Research supports the arming fraction as an explicit per-strategy setting,
+without mutating shared globals or changing the `0.02` live default.
+See `decisions/2026-12-04_evidence-led-profitable-calibration.md`.
+
 `research/live_rule_replay.py` is an offline portfolio replay, not a connection
 to IBKR and not a replacement trading daemon. It calls the shared entry gates
 and ranking in `decision_core`, the exit decisions in `exit_core`, protective

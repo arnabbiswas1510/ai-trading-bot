@@ -37,6 +37,7 @@ FIELDS = {
         "max_pre_breakout_pivot_dist": (0, .2, "number"),
     },
     "exit_config": {
+        "prove_it_p2_arm_gain_pct": (.005, .10, "number"),
         "armed_exit_deadline_hours": (.25, 24, "number"),
         "scale_out_enabled": (0, 1, "boolean"),
         "scale_out_trigger_pct": (.005, .5, "number"),
@@ -92,6 +93,11 @@ def _number(key, value, limits):
 
 
 def candidate_configuration(original, experiment):
+    arm_key = "prove_it_p2_arm_gain_pct"
+    shared_arm_key = "PROVE_IT_P2_ARM_GAIN_PCT"
+    require(arm_key in original.get("exit_config", {})
+            and original["exit_config"][arm_key] == original.get("shared_exit_rules", {}).get(shared_arm_key),
+            "Phase 2 arming requires an explicit matching frozen configuration; start a new campaign")
     require(isinstance(experiment, dict), "Missing frozen experiment")
     require(not set(experiment) - {"name", "disable_ai_veto", *FIELDS},
             "Unsupported experiment keys")
@@ -113,6 +119,7 @@ def candidate_configuration(original, experiment):
             changed |= result[group][key] != value
             result[group][key] = value
     require(changed, "The selected experiment makes no deployable parameter change")
+    result["shared_exit_rules"][shared_arm_key] = result["exit_config"][arm_key]
     return result
 
 

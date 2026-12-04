@@ -146,6 +146,25 @@ allowed range). Scores move by at least one integer point. A deterministic
 rotation based on the training input chooses the bounded subset so the same
 directions are not permanently omitted. Explicit approved requests take priority.
 
+Reviewed research leads in `research/calibration_hypotheses.py` are inserted once
+into the durable inbox. The November +3% Phase 2 arming request carries its
+historical provenance into its campaign; old observations do not count as future
+evaluation. Restarting does not reset a rejected, deferred or consumed request.
+
+Candidate net profit must be **strictly greater than $0 after modeled costs**,
+in addition to the frozen policy's relative-improvement and risk requirements.
+This is a mandatory eligibility rule, not an optional environment override.
+An incomplete final window becomes inconclusive at the next exchange session's
+open; the publication grace never adds evaluation sessions. A ready recommendation
+pauses new selection for operator review (`awaiting_approval`).
+
+Research and approved artifacts support `exit_config.prove_it_p2_arm_gain_pct`
+in the inclusive range `0.005` to `0.10` (fractions). Its environment name is
+`PROVE_IT_P2_ARM_GAIN_PCT`; the default remains `0.02`. The seeded `0.03`
+experiment does not change live settings. Other Prove-It bands/floors and the
+trailing ladder remain outside the calibration allowlist.
+See `decisions/2026-12-04_evidence-led-profitable-calibration.md` for why.
+
 `risk_policy` must be explicitly provided and frozen before evaluation to permit
 a deployment recommendation. See [the policy fields and workflow](interactive_calibration.md).
 The existing `INTRADAY_SUPABASE_KEY`, `TRADING_CONTROL_TOKEN`,

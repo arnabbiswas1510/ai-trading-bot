@@ -1,4 +1,5 @@
 import { finiteNumber } from './intradayReplay.js';
+import { positiveProfitGate } from './calibrationResearch.js';
 
 export const calibrationTabs = [
   ['overview', 'Overview & health'],
@@ -19,6 +20,51 @@ export function campaignProgress(proposal) {
     : artifact.last_evaluated_session == null ? 0 : null;
   return { completed, planned: planned.length, end: artifact.evaluation_end,
     final: artifact.evaluation_complete === true };
+}
+
+export function campaignSummary(proposal) {
+  const artifact = proposal?.artifact;
+  if (!artifact?.frozen) return null;
+  const progress = campaignProgress(proposal);
+  const eligibility = artifact.evaluation?.eligibility;
+  const report = artifact.evaluation?.evaluation;
+  const policy = artifact.frozen.settings?.risk_policy;
+  const count = (trial) => {
+    const value = trial?.status === 'modeled' ? finiteNumber(trial.summary?.n_completed_positions) : null;
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  };
+  const baselinePositions = count(report?.baseline);
+  const candidatePositions = count(report?.frozen_candidate);
+  const minimumPositions = Number.isInteger(policy?.min_completed_positions) && policy.min_completed_positions > 0
+    ? policy.min_completed_positions : null;
+  const profit = positiveProfitGate(proposal);
+  const blockers = [...(Array.isArray(eligibility?.reasons) ? eligibility.reasons.filter((v) => typeof v === 'string') : [])];
+  if (artifact.evaluation_complete !== true) blockers.push('The fixed future evaluation window is not complete.');
+  if (!progress || progress.completed === null) blockers.push('Reserved-session coverage is unavailable.');
+  else if (progress.completed < progress.planned) blockers.push(`${progress.planned - progress.completed} reserved sessions still lack evaluated evidence.`);
+  if (!policy) blockers.push('No risk policy was frozen; this campaign is exploratory only.');
+  for (const [title, value] of [['Reference', baselinePositions], ['Candidate', candidatePositions]]) {
+    if (value === null) blockers.push(`${title} completed-position count is unavailable.`);
+    else if (minimumPositions !== null && value < minimumPositions) {
+      blockers.push(`${title} needs ${minimumPositions - value} more fully closed positions to meet the frozen policy.`);
+    }
+  }
+  if (profit.passed !== true) blockers.push(profit.reason);
+  if (eligibility?.eligible !== true) blockers.push('The recorded evaluation has not passed all relative-improvement and risk checks.');
+  const completion = artifact.completion;
+  let outcome = 'In progress — not a recommendation';
+  if (completion?.outcome === 'inconclusive') outcome = 'Inconclusive — no recommendation';
+  else if (completion?.outcome === 'no_change' || proposal.status === 'no_change') outcome = 'No change — keep recorded rules';
+  else if (blockers.length === 0 && (completion?.outcome === 'qualified' || ['ready', 'approved'].includes(proposal.status))) {
+    outcome = proposal.status === 'approved'
+      ? 'Qualified — artifact approved; deployment NOT verified'
+      : proposal.status === 'ready' ? 'Qualified — awaiting explicit approval'
+        : 'Qualified evaluation — approval not currently available';
+  } else if (proposal.status === 'blocked') outcome = 'Blocked — no recommendation';
+  else if (artifact.evaluation_complete === true) outcome = 'Evaluation complete — qualification not established';
+  return { progress, baselinePositions, candidatePositions, minimumPositions, profit, outcome,
+    reason: typeof completion?.reason === 'string' ? completion.reason : null,
+    completedAt: completion?.at, blockers: [...new Set(blockers)] };
 }
 
 export function benchmarkView(proposal, phase = 'evaluation') {

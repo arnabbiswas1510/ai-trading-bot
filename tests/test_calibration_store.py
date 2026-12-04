@@ -98,7 +98,7 @@ def test_research_queue_reads_all_active_states_in_oldest_first_order(store):
     final = query.in_.return_value.order.return_value.order.return_value.limit.return_value
     final.execute.return_value.data = [{"id": "old-campaign", "status": "deferred"}]
     assert store.research_queue() == [{"id": "old-campaign", "status": "deferred"}]
-    query.in_.assert_called_once_with("status", ["evaluating", "deferred", "investigation_approved"])
+    query.in_.assert_called_once_with("status", ["evaluating", "deferred", "investigation_approved", "ready"])
     query.in_.return_value.order.assert_called_once_with("created_at")
     query.in_.return_value.order.return_value.order.assert_called_once_with("id")
     query.in_.return_value.order.return_value.order.return_value.limit.assert_called_once_with(201)

@@ -9,6 +9,7 @@ export const experimentFields = [
   ['decision_config.max_pivot_breakdown', 'Maximum breakdown below pivot (fraction)', 0, 0.2],
   ['decision_config.max_pre_breakout_pivot_dist', 'Maximum pre-breakout pivot distance (fraction)', 0, 0.2],
   ['exit_config.armed_exit_deadline_hours', 'Armed exit deadline (hours)', 0.25, 24],
+  ['exit_config.prove_it_p2_arm_gain_pct', 'Phase 2 arming gain (fraction; .03 means +3%)', 0.005, 0.1],
   ['exit_config.scale_out_trigger_pct', 'Partial sale gain trigger (fraction)', 0.005, 0.5],
   ['exit_config.scale_out_fraction', 'Fraction of position sold at partial sale', 0.01, 0.99],
   ['exit_config.scale_out_enabled', 'Partial sale rule enabled — investigation approval required', 'boolean'],
@@ -103,6 +104,8 @@ export function deploymentEligibility(proposal, settings) {
     reasons.push('The frozen risk-policy fingerprint is unavailable.');
   }
   const eligibility = proposal?.artifact?.evaluation?.eligibility;
+  const profit = positiveProfitGate(proposal);
+  if (profit.passed !== true) reasons.push(profit.reason);
   if (eligibility?.eligible !== true) reasons.push('Evaluation has not explicitly passed the risk policy.');
   if (Array.isArray(eligibility?.reasons)) reasons.push(...eligibility.reasons);
   try {
@@ -120,6 +123,20 @@ export function deploymentEligibility(proposal, settings) {
   if (!/^[a-f0-9]{64}$/i.test(proposal?.artifact_sha256 ?? '')) reasons.push('Exact artifact SHA-256 is unavailable.');
   if (!Number.isInteger(proposal?.revision) || proposal.revision < 0) reasons.push('Proposal revision is unavailable.');
   return { eligible: reasons.length === 0, reasons };
+}
+
+export function positiveProfitGate(proposal) {
+  const trial = proposal?.artifact?.evaluation?.evaluation?.frozen_candidate;
+  const profit = trial?.status === 'modeled' ? finiteNumber(trial.summary?.net_profit) : null;
+  return {
+    profit,
+    passed: profit === null ? null : profit > 0,
+    reason: profit === null
+      ? 'Candidate after-cost net profit is unavailable in the future evaluation window.'
+      : profit <= 0
+        ? 'Candidate net profit must be strictly above $0 after modeled costs in the future evaluation window; losing less than the reference is not enough.'
+        : 'Candidate net profit is above $0 after modeled costs; the full fixed window and all relative-improvement and risk checks must also pass.',
+  };
 }
 
 export function actionPayload(proposal, action, note, settings, experiment) {

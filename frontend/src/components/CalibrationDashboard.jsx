@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, Download, FlaskConical, RefreshCw } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import CalibrationResearchView from './CalibrationResearchView.jsx';
+import CalibrationResearchView, { CampaignCompletion, ResearchEvidence, ResearchTimeline } from './CalibrationResearchView.jsx';
 import CalibrationRiskMetrics from './CalibrationRiskMetrics.jsx';
 import DailyCalibrationHealth from './DailyCalibrationHealth.jsx';
 import IntradayReplayView, { request } from './IntradayReplayView.jsx';
 import { finiteNumber } from '../lib/intradayReplay.js';
-import { experimentFields, heartbeatLabel, metricText } from '../lib/calibrationResearch.js';
+import { experimentFields, heartbeatLabel, metricText, positiveProfitGate } from '../lib/calibrationResearch.js';
 import {
   activityPageValid, activityRows, benchmarkView, calibrationTabs, campaignProgress,
   initialCampaign, metricDelta, recordedEquity, sortedTrials,
@@ -81,6 +81,8 @@ function Campaign({ proposal, onReview }) {
   if (!artifact?.frozen) return <p style={muted}>No frozen campaign selected. A request is not yet a measured experiment.</p>;
   return <section aria-label="Frozen campaign progress">
     <h4>{proposal.title} — {label(proposal.status)}</h4>
+    <CampaignCompletion proposal={proposal} />
+    <ResearchEvidence proposal={proposal} />
     <p style={muted}>Training selects a candidate from earlier sessions. Evaluation tests that unchanged candidate on later observations.</p>
     <ol style={{ ...muted, paddingLeft: '1.5rem' }}>
       <li>Training: {artifact.training_start} through {artifact.training_end}.</li>
@@ -156,6 +158,7 @@ function Overview({ capture, shadow, inbox, detail, onReview }) {
     <section className="card"><h3>Selected campaign</h3>
       <ResourceState resource={detail} name="Campaign evidence" />
       <Campaign proposal={detail.data?.proposal} onReview={onReview} />
+      {!detail.data?.proposal?.artifact?.frozen && <ResearchTimeline settings={inbox.data?.settings?.value} />}
     </section>
     <section className="card"><h3>Latest saved research reports</h3>
       <ResourceState resource={shadow} name="Saved reports" />
@@ -178,6 +181,7 @@ function Benchmarks({ resource, onReview }) {
   const view = benchmarkView(proposal, phase);
   const eligibility = proposal?.artifact?.evaluation?.eligibility;
   const policy = proposal?.artifact?.frozen?.settings?.risk_policy;
+  const profit = positiveProfitGate(proposal);
   const riskRows = [
     ['baseline_completed_positions', 'Reference fully closed positions', 'min_completed_positions', 'At least', count],
     ['candidate_completed_positions', 'Candidate fully closed positions', 'min_completed_positions', 'At least', count],
@@ -206,7 +210,9 @@ function Benchmarks({ resource, onReview }) {
     <h3>Recorded rules versus the frozen candidate</h3>
     <p style={muted}>The baseline is the recorded reference strategy, not your real-account return or a market index.
       Both sides use the same starting portfolio, period and modeled costs. Positive dollar differences favor the candidate;
-      a positive drawdown difference means a worse decline from the portfolio peak.</p>
+      a positive drawdown difference means a worse decline from the portfolio peak.
+      Candidate net profit must also be strictly positive after modeled costs in the future evaluation window.
+      Losing less than the recorded rules is not enough.</p>
     <ResourceState resource={resource} name="Benchmark evidence" />
     <div style={flex}>{[['evaluation', 'Future evaluation'], ['training', 'Training search']].map(([value, title]) =>
       <button key={value} type="button" className={`btn ${phase === value ? 'btn-primary' : 'btn-secondary'}`}
@@ -255,7 +261,7 @@ function Benchmarks({ resource, onReview }) {
         <tbody>{view.contributions.map((item) => <tr key={item.ticker}><th scope="row">{item.ticker}</th><td>{signed(item.delta)}</td></tr>)}</tbody>
       </table></div> : <p style={muted}>Ticker attribution unavailable.</p>}
       {phase === 'evaluation' && <>
-        <h4>Frozen risk-policy checks</h4>
+        <h4>Mandatory profit gate and frozen risk-policy checks</h4>
         <p style={muted}>These are the limits fixed when this candidate was selected, not any settings edited since then.
           {policy == null && ' No policy was frozen: this campaign is exploratory and cannot qualify for deployment.'}</p>
         <div style={grid}>
@@ -264,7 +270,10 @@ function Benchmarks({ resource, onReview }) {
         </div>
         <div className="table-container"><table>
           <thead><tr><th>Requirement</th><th>Measured</th><th>Frozen limit</th></tr></thead>
-          <tbody>{riskRows.map(([metric, title, field, direction, format]) => <tr key={metric}><th scope="row">{title}</th>
+          <tbody><tr><th scope="row">Candidate after-cost net profit — hard gate</th>
+            <td>{money(profit.profit)} · {profit.passed === null ? 'Unavailable' : profit.passed ? 'Pass' : 'Fail'}</td>
+            <td>Strictly above $0 (net_profit &gt; 0); mandatory, not configurable</td></tr>
+            {riskRows.map(([metric, title, field, direction, format]) => <tr key={metric}><th scope="row">{title}</th>
             <td>{format(eligibility?.metrics?.[metric])}</td><td>{policy ? `${direction} ${format(policy[field])}` : 'Not configured'}</td></tr>)}</tbody>
         </table></div>
         {eligibility?.reasons?.map((reason) => <p key={reason} style={muted}>Recorded blocker: {reason}</p>)}

@@ -3,7 +3,6 @@ import datetime as dt
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import uuid
 from unittest.mock import MagicMock
 
@@ -186,7 +185,8 @@ def test_pre_routing_checkpoint_resumes_with_unchanged_engine_files(directory, r
     for name in paths:
         target = baseline / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(subprocess.check_output(["git", "show", f"HEAD:{name}"], cwd=root))
+        # Model an unchanged engine, not HEAD (which may precede authored rule changes).
+        target.write_bytes((root / name).read_bytes())
     seed, frames = seed_and_frames(build_dataset(records, DAY, DAY))
     first = frames[0]
     first["frame_id"] = first["captured_at"]
