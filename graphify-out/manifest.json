@@ -280,8 +280,8 @@
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1796423098.2849662,
-    "ast_hash": "f6ec29068e4605685b3a7dd1ec4f8b46",
+    "mtime": 1796919124.874462,
+    "ast_hash": "4a70b47d9747d2c1febce82981343238",
     "semantic_hash": ""
   },
   "README.md": {
@@ -2260,8 +2260,8 @@
     "semantic_hash": ""
   },
   "docs/interactive_calibration.md": {
-    "mtime": 1796915259.6188297,
-    "ast_hash": "4f2f4afb5ff24e8a01d05b8ee2e42f82",
+    "mtime": 1796919666.1830623,
+    "ast_hash": "d3e737976de8690b49aa909998383665",
     "semantic_hash": ""
   },
   "frontend/scripts/test-calibration-dashboard.mjs": {
@@ -2577,6 +2577,11 @@
   "decisions/2026-12-10_research-only-market-gate-comparison.md": {
     "mtime": 1796915259.6040092,
     "ast_hash": "50eeb910290d23511fbb3238e7c23619",
+    "semantic_hash": ""
+  },
+  "decisions/2026-12-10_preserve-evidence-during-research-reactivation.md": {
+    "mtime": 1796919666.1955085,
+    "ast_hash": "8ad974a554dadf01c8a9600cb21b39ba",
     "semantic_hash": ""
   }
 }

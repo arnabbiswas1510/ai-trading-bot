@@ -405,6 +405,51 @@ follow-up is tracked in the provisional decision register.
 
 See `decisions/2026-12-10_research-only-market-gate-comparison.md` for why.
 
+### Compatibility recovery is not evidence continuation
+
+A deployment can make an existing source checkpoint incompatible even when a
+newly explicit setting has the same numerical value as its former default.
+Configuration and engine fingerprints are independent checks. Adding the missing
+field to an old stored configuration does not prove that the old engine's
+trajectory can be resumed. A missed observation also remains a real gap.
+
+For an explicitly authorized research recovery:
+
+1. Retain the old run, inputs, events and checkpoints. Back up the durable SQLite
+   journal with SQLite's backup API, not a filesystem copy of an active WAL file.
+   Record the old run identifier, event count and ordered-event checksum.
+2. Stop only `shadow-worker` long enough to release its single-writer spool lock.
+   Use the existing `shadow_worker.py --queue-new-run` command against that same
+   volume and the installed research image, then restart only `shadow-worker`.
+   The command queues a replacement; fresh session inputs must succeed before
+   the replacement actually exists. Do not edit checkpoints or clear the gap.
+3. Confirm a different run identifier, compatible engine/configuration, a
+   successful published checkpoint, and increasing cycle sequence and observation
+   timestamps. Verify the archived run's evidence checksum is unchanged.
+4. Approve the isolated market-gate investigation separately. An older *unstarted*
+   approved investigation can be deferred with a durable explanation to prioritize
+   this request; do not reject/delete it or interrupt a frozen evaluation.
+5. Confirm the calibration worker loads the new source. A healthy response of
+   `Need 5 complete training sessions; only 0 are available` means collection is
+   restored, **not** that the scheduled challenger is already evaluating.
+
+The five-training/ten-evaluation production policy is unchanged. Complete sessions
+from an incompatible older run are retained for audit but cannot be stitched into
+the replacement. A partial replacement day does not count. A diagnostic replay of
+the newly captured prefix can demonstrate simulated entries with the market gate
+disabled while the unchanged reference remains blocked. Such a check must be
+labelled **partial-prefix diagnostic, not training or evaluation**; it does not
+produce a recommendation or satisfy the session/trade requirements.
+
+This recovery uses existing supported operations; no compatibility guard,
+research engine, live strategy setting, entry permission or protective order
+needs changing. State stored in the research volumes and inbox survives container
+recreation. Applying the accompanying documentation patch does not activate or
+repeat the recovery.
+
+See `decisions/2026-12-10_preserve-evidence-during-research-reactivation.md`
+for the recovery decision and its limits.
+
 ## Your decisions
 
 Read the proposed settings, training trials, later evaluation results and
