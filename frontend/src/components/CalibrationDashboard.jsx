@@ -208,6 +208,7 @@ function Benchmarks({ resource, onReview }) {
     ? [{ name: 'Recorded rules', profit: view.baseline.net_profit }, { name: 'Frozen candidate', profit: view.candidate.net_profit }] : [];
   return <section className="card" aria-label="Detailed calibration benchmarks">
     <h3>Recorded rules versus the frozen candidate</h3>
+    {proposal?.artifact?.research_scope && <p role="status"><strong>{proposal.artifact.research_scope}</strong></p>}
     <p style={muted}>The baseline is the recorded reference strategy, not your real-account return or a market index.
       Both sides use the same starting portfolio, period and modeled costs. Positive dollar differences favor the candidate;
       a positive drawdown difference means a worse decline from the portfolio peak.

@@ -678,7 +678,7 @@ python3 research/intraday_reporting.py \
 This validates and saves an existing evaluation to private research storage; it
 does not select parameters, re-run a sweep or apply anything to trading.
 
-`select` ranks after-cost final account value against the simulated
+For ordinary parameter experiments, `select` ranks after-cost final account value against the simulated
 recorded-configuration baseline using **training data only**. Ties prefer no
 change. It freezes the winner, all tested candidates/rejections, configuration
 differences, source dataset fingerprint and replay-engine fingerprint.
@@ -693,6 +693,7 @@ the replay actually uses:
 | Group | Fields | Accepted values |
 |---|---|---|
 | Top level | `disable_ai_veto` | Boolean; ranking and other gates remain intact |
+| Top level | `disable_market_gate` | `true` only; schema3, exactly one isolated challenger, no other overrides; research only, never deployable |
 | `decision_config` | `min_trigger_score`, `min_pre_breakout_score`, `min_relaxed_trigger_score` | 0-100 |
 | `decision_config` | `min_vol_surge_gate` | 0-10 in the engine's ratio units |
 | `decision_config` | `max_pivot_extension`, `max_pivot_breakdown`, `max_pre_breakout_pivot_dist` | 0-0.2 as fractions |
@@ -704,6 +705,19 @@ These are research input bounds, not changed production defaults. Shared
 Prove-It bands, the profit-trail ladder, power-hold rules, slots/sizing, costs,
 cooling-off and rotation are not exposed as tunable fields. Unsupported
 overrides, duplicate names, non-finite numbers and unknown fields are errors.
+
+The market-gate comparison is a predeclared exception to training-profit
+selection: `{"experiments":[{"name":"research_market_gate_off","disable_market_gate":true}]}`
+freezes that exact challenger even on a training tie or loss, then tests it
+against the unchanged reference on later data. It does not relax thresholds,
+rewrite recorded gates or bypass other entry checks. The summary records
+`market_gate_comparison.overridden_cycles` with recorded and simulated verdicts.
+Complete schema3 source coverage is required; incomplete blocked actual-decision
+records cannot stand in for unobserved inputs. Use the
+[authenticated inbox workflow](interactive_calibration.md#research-only-market-gate-comparison)
+for scheduled campaigns and explicit investigation permission. File-based replay
+remains offline research, never deployment approval.
+See `decisions/2026-12-10_research-only-market-gate-comparison.md` for why.
 
 Reports show completed **positions**, not individual partial-sale rows; distinct
 sessions; after-cost account change including holdings; sampled peak-to-trough

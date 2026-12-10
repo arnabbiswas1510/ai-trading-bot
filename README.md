@@ -29,6 +29,13 @@ October/November trading evidence. Delaying Phase 2 protection to a +3% peak
 is a research candidate only; see [Sell Logic](docs/sell_logic.md) and
 `decisions/2026-12-04_november-exit-parameter-review.md`.
 
+**Market-gate research:** Calibration's research inbox supports an explicitly
+approved, separately labelled simulation with only the market gate disabled.
+The recorded reference and live protection remain unchanged. The fixed future
+comparison cannot authorize deployment, even if profitable; zero baseline trades
+remain insufficient evidence. See [activation and limits](docs/interactive_calibration.md#research-only-market-gate-comparison)
+and `decisions/2026-12-10_research-only-market-gate-comparison.md`.
+
 **Research storage:** an operator-run migration moves calibration, raw observations,
 simulations and reports into filesystem-backed PostgreSQL. Export and verify
 existing evidence before clearing cloud research; live trading stays in Supabase.

@@ -81,7 +81,8 @@ LIMITATIONS = [
     "Fills assume immediate full execution, successful bracket changes and immediately available cash. "
     "Recorded commission/slippage inputs are modeling assumptions, not measured future costs.",
     "Shared-rule snapshot compatibility does not independently prove historical deployment-code provenance. "
-    "Recorded exogenous gate outcomes remain fixed in every trial.",
+    "Recorded exogenous gate outcomes remain fixed except in an explicitly labelled, "
+    "research-only market-gate-disabled comparison; source evidence is never rewritten.",
 ]
 ENGINE_FILES = (
     "research/calibrate_intraday.py", "research/live_rule_replay.py", "intraday_replay.py",
@@ -177,7 +178,7 @@ def experiments(config):
     result, names = [], {"baseline"}
     for row in rows:
         require(isinstance(row, dict), "Experiment must be an object")
-        require(not (row.keys() - {"name", "disable_ai_veto", *ALLOWLIST}),
+        require(not (row.keys() - {"name", "disable_ai_veto", "disable_market_gate", *ALLOWLIST}),
                 "Unknown experiment keys; shared rules/replay/cost overrides are unsupported")
         name = row.get("name")
         require(isinstance(name, str) and name == name.strip() and 1 <= len(name) <= 80,
@@ -204,7 +205,15 @@ def experiments(config):
                             and math.isfinite(value),
                             f"{name}.{key} must be a finite number in {limits}")
             normalized[group] = copy.deepcopy(overrides)
+        if "disable_market_gate" in row:
+            require(row["disable_market_gate"] is True,
+                    "disable_market_gate must be true; omit it to retain the recorded gate")
+            require(not normalized["disable_ai_veto"] and not any(normalized[g] for g in ALLOWLIST),
+                    "Market-gate comparison must isolate that rule; other overrides are forbidden")
+            normalized["disable_market_gate"] = True
         result.append(normalized)
+    require(not any(r.get("disable_market_gate") for r in result) or len(result) == 1,
+            "Market-gate comparison requires exactly one explicit challenger, not a parameter sweep")
     return result
 
 
@@ -229,6 +238,9 @@ def effective_settings(original, experiment):
     result["disable_ai_veto"] = experiment["disable_ai_veto"]
     if experiment["disable_ai_veto"]:
         changes.append(dict(field="disable_ai_veto", original=False, effective=True))
+    if experiment.get("disable_market_gate"):
+        result["disable_market_gate"] = True
+        changes.append(dict(field="disable_market_gate", original=False, effective=True))
     return result, changes
 
 
@@ -317,6 +329,8 @@ def _validate_shadow_dataset(data):
 
 def _run(data, experiment):
     effective, changes = effective_settings(settings(data), experiment)
+    if experiment.get("disable_market_gate"):
+        return _market_gate_run(data), effective, changes
     if data.get("schema_version") == 3:
         import shadow_engine as shadow
         return shadow.replay_window(
@@ -329,6 +343,46 @@ def _run(data, experiment):
     engine.exit_cfg = core.exit_config_snapshot(effective["exit_config"], data["shared_exit_rules"])
     run = engine.run()
     return run, effective, changes
+
+
+def _market_gate_run(data):
+    """Conditional research adapter; leave the source engine/fingerprint unchanged.
+
+    Initialize the same window as shadow.replay_window, then replace only this
+    instance's buy callback. Never mutate the dataset, frame evidence or globals.
+    """
+    require(data.get("schema_version") == 3,
+            "Market-gate comparison requires complete hypothetical source frames (schema3); "
+            "blocked live captures cannot supply unobserved candidates")
+    import shadow_engine as shadow
+    state = shadow.restore(data["window_checkpoint"])
+    engine = shadow._engine(state)
+    engine.cash = data["initial_cash"]
+    engine.initial_equity = state["equity"]
+    engine.commission = engine.slippage = 0.0
+    engine.closed_positions = 0
+    engine.equity_curve = [dict(timestamp=state["last_timestamp"], equity=state["equity"], cash=state["cash"])]
+    engine.data = {**engine.data, "events": data["events"], "initial_cash": data["initial_cash"],
+                   "initial_positions": data["initial_positions"]}
+    original_buy = engine._buy
+    overrides = []
+
+    def buy(event):
+        gates = event["cycle_gates"]
+        if not gates["market_allowed"]:
+            overrides.append({
+                "timestamp": event["timestamp"], "recorded_market_allowed": False,
+                "simulated_market_allowed": True,
+                "other_cycle_gates_passed": gates["schema_ok"] and gates["margin_loan"] == 0,
+            })
+        simulated = {**event, "cycle_gates": {**gates, "market_allowed": True}}
+        original_buy(simulated)
+
+    engine._buy = buy
+    for event in data["events"]:
+        engine.advance_event(event)
+    return {**engine.result(), "variant": "research_only_market_gate_disabled",
+            "market_gate_overrides": overrides}
 
 
 def position_attribution(run):
@@ -416,6 +470,11 @@ def summary(data, run, baseline):
             starting_state_label="reproduced baseline shadow checkpoint; NOT actual account")
     else:
         result["starting_actual_account"] = copy.deepcopy(data["initial_state"]["account"])
+    if "market_gate_overrides" in run:
+        result["market_gate_comparison"] = {
+            "scope": "Research only: market gate disabled; all other rules unchanged. Not deployable.",
+            "overridden_cycles": run["market_gate_overrides"],
+        }
     return result
 
 
@@ -441,6 +500,13 @@ def winner(trials):
         bool(trial["settings_diff"]), trial["name"] != "baseline", trial["name"]))["name"]
 
 
+def selection_choice(trials, rows):
+    if len(rows) == 1 and rows[0].get("disable_market_gate"):
+        # A predeclared rule comparison is not a profit-selected recommendation.
+        return trials[1]["name"] if trials[1]["status"] == "modeled" else "baseline"
+    return winner(trials)
+
+
 def seal(document):
     result = copy.deepcopy(document)
     result["artifact_sha256"] = digest(document)
@@ -460,10 +526,12 @@ def select(data, candidates):
             trial = dict(name=experiment["name"], status="rejected", reason=str(exc),
                          effective_settings=effective, settings_diff=changes)
         trials.append(trial)
-    chosen = winner(trials)
+    chosen = selection_choice(trials, rows)
     document = dict(
         artifact_type="intraday_calibration_selection", version=VERSION,
-        recommendation="research_only_manual_approval", engine=engine_fingerprint(),
+        recommendation=("research_only_market_gate_comparison"
+                        if rows[0].get("disable_market_gate") else "research_only_manual_approval"),
+        engine=engine_fingerprint(),
         candidate_config=copy.deepcopy(candidates), candidate_config_sha256=digest(candidates),
         candidate_trial_count=len(rows), total_trials_including_baseline=len(trials),
         original_settings=settings(data), training=window,
@@ -510,7 +578,11 @@ def verify_plan(plan):
     require(trials[0]["status"] == "modeled"
             and trials[0]["summary"]["equity_delta_vs_recorded_config_baseline"] == 0,
             "Plan has no recorded-config baseline")
-    chosen = winner(trials)
+    comparison = bool(rows[1].get("disable_market_gate"))
+    require(plan["recommendation"] == (
+        "research_only_market_gate_comparison" if comparison else "research_only_manual_approval"),
+        "Plan research scope mismatch")
+    chosen = selection_choice(trials, rows[1:])
     require(plan["selected_name"] == chosen
             and plan["frozen_experiment"] == next(row for row in rows if row["name"] == chosen),
             "Plan selection does not match frozen training ranking")
@@ -548,7 +620,7 @@ def evaluate(plan, holdout):
                                     effective_settings=effective, settings_diff=changes)
     return seal(dict(
         artifact_type="intraday_calibration_holdout", version=VERSION,
-        recommendation="research_only_manual_approval", selection_plan_sha256=plan["artifact_sha256"],
+        recommendation=plan["recommendation"], selection_plan_sha256=plan["artifact_sha256"],
         engine=engine_fingerprint(), selected_name=plan["selected_name"],
         candidate_trial_count=plan["candidate_trial_count"],
         holdout_candidates_tested=int(experiment["name"] != "baseline"),

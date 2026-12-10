@@ -54,6 +54,7 @@ export function campaignSummary(proposal) {
   const completion = artifact.completion;
   let outcome = 'In progress — not a recommendation';
   if (completion?.outcome === 'inconclusive') outcome = 'Inconclusive — no recommendation';
+  else if (completion?.outcome === 'research_complete') outcome = 'Research comparison complete — never deployable';
   else if (completion?.outcome === 'no_change' || proposal.status === 'no_change') outcome = 'No change — keep recorded rules';
   else if (blockers.length === 0 && (completion?.outcome === 'qualified' || ['ready', 'approved'].includes(proposal.status))) {
     outcome = proposal.status === 'approved'

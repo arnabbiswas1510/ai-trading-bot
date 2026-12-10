@@ -108,6 +108,8 @@ def parameter_candidates(data, max_candidates=16, requested_experiments=None):
     requested = [] if requested_experiments is None else requested_experiments
     calibration.require(isinstance(requested, list), "Approved requested_experiments must be a list")
     normalized = calibration.experiments({"experiments": requested}) if requested else []
+    if any(row.get("disable_market_gate") for row in normalized):
+        return {"experiments": normalized}
     for row in normalized:
         for key, value in row["decision_config"].items():
             if key.endswith("_score"):
@@ -207,10 +209,10 @@ def _hypotheses(data=None, baseline=None):
 
 
 def freeze_selection(data, settings, requested_experiments=None):
-    """Freeze the existing profit-ranked plan without hiding rejected attempts.
+    """Freeze a profit-ranked plan or an explicit research-only rule comparison.
 
-    The verified selector ranks profit only. Risk assessments are separately
-    recorded, not smuggled into its immutable ranking or trial counts.
+    Ordinary selection ranks profit only; the isolated market comparison
+    predeclares its challenger. Risk assessments never change either choice.
     """
     settings = validate_settings(settings)
     candidates = parameter_candidates(data, settings["max_candidates"], requested_experiments)
@@ -305,6 +307,8 @@ def assess_evaluation(result, policy=None):
         calibration.require(sessions == sorted(set(sessions)), "Holdout sessions must be unique and ordered")
         baseline = result["baseline"]
         candidate = result["frozen_candidate"]
+        if candidate.get("effective_settings", {}).get("disable_market_gate"):
+            reasons.append("Market-gate comparison is research-only and cannot approve deployment")
         b, b_count, b_worst = _portfolio(baseline, "Baseline", sessions)
         c, c_count, c_worst = _portfolio(candidate, "Candidate", sessions)
         if min(b_count, c_count) < 30:

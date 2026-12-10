@@ -128,6 +128,39 @@ def test_future_windows_start_after_freeze_not_after_training():
     assert worker.future_sessions(stamp("2026-11-25", "22:00"), 2) == ["2026-11-27", "2026-11-30"]
 
 
+def test_market_comparison_runs_fixed_future_window_without_training_gain(records):
+    from test_market_gate_comparison import windows, EXPERIMENT
+    training, holdout = windows(records, market_allowed=True)
+    store = MemoryStore()
+    store.config["value"].update(training_sessions=1, evaluation_sessions=1)
+    store.create_proposal({"id": "old-evidence", "status": "no_change", "artifact": {"keep": True}})
+    store.create_proposal({"id": "market-request", "kind": "rule", "status": "investigation_approved",
+                           "request": {"experiment": EXPERIMENT}, "artifact": {}})
+    datasets = Mock()
+    datasets.load.return_value = {"run": {"id": "source-run"}}
+    datasets.completed_sessions.return_value = ["2026-09-28"]
+    datasets.export.return_value = training
+    instance = worker.Worker(store, datasets, clock=lambda: stamp("2026-09-28"))
+    instance.step()
+    campaign = next(row for row in store.rows.values() if row["status"] == "evaluating")
+    assert campaign["artifact"]["evaluation_start"] == "2026-09-29"
+    assert campaign["artifact"]["evaluation_end"] == "2026-09-29"
+    assert campaign["artifact"]["research_scope"]
+    assert campaign["parent_id"] == "market-request"
+    assert campaign["artifact"]["frozen"]["selection"]["training_trials"][1]["summary"][
+        "equity_delta_vs_recorded_config_baseline"] == 0
+    datasets.completed_sessions.return_value = ["2026-09-28", "2026-09-29"]
+    datasets.export.return_value = holdout
+    instance.clock = lambda: stamp("2026-09-29")
+    instance.step()
+    completed = store.rows[campaign["id"]]
+    assert completed["status"] == "no_change"
+    assert completed["artifact"]["evaluation_complete"] is True
+    assert completed["artifact"]["completion"]["outcome"] == "inconclusive"
+    assert not completed["artifact"]["evaluation"]["eligibility"]["eligible"]
+    assert store.rows["old-evidence"]["artifact"] == {"keep": True}
+
+
 def test_freezes_one_campaign_and_deduplicates_week(setup):
     store, datasets = setup
     now = stamp("2026-10-03", "18:00")

@@ -1,8 +1,13 @@
 # Market direction gate retune: SPY-only, 0.5% buffer (drop QQQ, tighten band)
 
 - **Date:** 2026-09-28
-- **Status:** Accepted
+- **Status:** Accepted for live trading; separate research-only comparison documented below.
 - **Supersedes in part:** [decisions/2026-08-22_market-direction-gate-spy-qqq.md](2026-08-22_market-direction-gate-spy-qqq.md) — parameter values only; the gate's structure and fail-closed semantics are unchanged.
+
+> **2026-12-10:** [Research-only market-gate comparison](2026-12-10_research-only-market-gate-comparison.md)
+> permits an explicitly approved simulation with the gate disabled, not a live
+> exception to this decision. The recorded reference retains its gate; no live
+> threshold or enablement setting changes. No new profitability result is claimed.
 
 ## Context
 

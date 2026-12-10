@@ -37,6 +37,33 @@
   },
   "decisions": [
     {
+      "id": "research-market-gate-comparison",
+      "title": "Review disabled-gate research and feasibility of recorded-history relaxed variants",
+      "kind": "investigation",
+      "status": "active",
+      "decided": "2026-12-10",
+      "implemented": false,
+      "decision": "Keep live market protection and baseline evidence unchanged. Permit only an explicitly approved, isolated, non-deployable disabled-gate simulation; defer relaxed threshold variants until recorded-history reconstruction is verified.",
+      "rationale": "An entry-blocking gate prevents ordinary numeric candidates from measuring its effect. No new comparative result supports changing production protection or weakening sample-size requirements.",
+      "adr": "decisions/2026-12-10_research-only-market-gate-comparison.md",
+      "revisit": {"min_closed_trades": null, "not_before": "2027-01-20"},
+      "baseline": {
+        "measurement": "No new market-gate comparison measured at authoring time.",
+        "live_change": false,
+        "deployment_supported": false
+      },
+      "review_command": "curl --fail http://localhost:8000/api/calibration",
+      "review_questions": [
+        "Was a separate investigation explicitly approved and a fixed future comparison completed? If not, report the actual blocker without inferring results.",
+        "How many completed positions and independent dates support each portfolio? A zero-position reference still fails the existing policy; do not lower it retrospectively.",
+        "Are after-cost improvement, drawdown and ticker contributions consistent across later unused evidence, including unfavorable market conditions?",
+        "Can relaxed market verdicts be reproduced from recorded daily-history bodies and same-run references with exact timing and freshness validation before any new experiment is supported?",
+        "Do all old evidence, recorded baseline gates and live market protection remain unchanged?"
+      ],
+      "last_reviewed": null,
+      "history": []
+    },
+    {
       "id": "exploratory-calibration-policy",
       "title": "Review the operator's ten-session, ten-position research policy",
       "kind": "parameter",

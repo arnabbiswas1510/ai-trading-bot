@@ -126,6 +126,10 @@ finalCampaign.artifact.evaluation.evaluation.holdout.sessions = finalCampaign.ar
 finalCampaign.artifact.evaluation.evaluation.baseline.summary.n_completed_positions = 11;
 finalCampaign.artifact.evaluation.evaluation.frozen_candidate.summary.n_completed_positions = 10;
 assert.match(campaignSummary(finalCampaign).outcome, /Qualified — awaiting explicit approval/);
+const researchComplete = structuredClone(finalCampaign);
+researchComplete.status = 'no_change';
+researchComplete.artifact.completion.outcome = 'research_complete';
+assert.match(campaignSummary(researchComplete).outcome, /Research comparison complete — never deployable/);
 const tooFewPositions = structuredClone(finalCampaign);
 tooFewPositions.artifact.evaluation.evaluation.frozen_candidate.summary.n_completed_positions = 2;
 assert.doesNotMatch(campaignSummary(tooFewPositions).outcome, /^Qualified/);

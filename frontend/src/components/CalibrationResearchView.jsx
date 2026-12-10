@@ -50,7 +50,8 @@ export function ResearchTimeline({ settings }) {
     <p style={muted}>{valid
       ? `Current settings require ${training} complete training sessions, then ${evaluation} separate future evaluation sessions: at least ${training + evaluation} complete sessions from scratch.`
       : 'Training and evaluation session requirements are unavailable; no completion date can be estimated.'}
-      {' '}Training chooses one candidate; the future window tests it unchanged. Only a frozen campaign has a fixed end date.
+      {' '}Ordinary training chooses one candidate; market-gate comparisons predeclare their challenger.
+      The future window tests it unchanged. Only a frozen campaign has a fixed end date.
       These are complete market sessions, not calendar days; capture gaps, restarts and too few completed positions can prevent a recommendation.</p>
     <p style={muted}>Completed-position requirement on each side: {metricText(settings?.risk_policy?.min_completed_positions)}.
       {' '}Minimum distinct evaluation sessions: {metricText(settings?.risk_policy?.min_distinct_sessions)}.
@@ -124,9 +125,12 @@ function ProposalEvidence({ proposal }) {
   const profit = positiveProfitGate(proposal);
   return <>
     <ResearchEvidence proposal={proposal} />
+    {artifact.research_scope && <p role="status"><strong>{artifact.research_scope}</strong></p>}
     <CampaignCompletion proposal={proposal} />
     <h4>Simulation evidence — not live results</h4>
-    <p style={muted}>Training selects a candidate. Evaluation tests that frozen candidate on separate later sessions.
+    <p style={muted}>{artifact.research_scope
+      ? 'This rule comparison predeclares its challenger regardless of training profit.'
+      : 'Training selects a candidate.'} Evaluation tests that frozen candidate on separate later sessions.
       Missing evidence is unavailable, never a zero result. Small samples and profits concentrated in one ticker are not proof of a repeatable improvement.</p>
     <p role={artifact.evaluation_complete === true ? undefined : 'status'} style={muted}>
       <strong>{artifact.evaluation_complete === true ? 'Final predeclared evaluation window complete.'
@@ -204,6 +208,10 @@ function FollowupExperiment({ authorized, busy, onRequest, linked = true }) {
           required value={value} onChange={(event) => setValue(event.target.value)} />}</div>
       {rule && <p role="alert">This changes a rule, not just a number. Investigation approval is required before it can be simulated.</p>}
       {field === 'disable_ai_veto' && <p style={muted}>Removing the D-grade veto can be investigated, but the deployment artifact builder does not support deploying that change.</p>}
+      {field === 'disable_market_gate' && <p role="alert">Research only. Choose true, submit, then approve investigation on the request.
+        The unchanged recorded gate remains the reference. Only this challenger ignores the market gate;
+        all other entry gates, costs and exits remain in force. It runs the fixed future window even without a training gain.
+        No live setting changes, no deployment approval, and no relaxed-threshold variants are supported.</p>}
       {error && <p role="alert">{error}</p>}
       <button type="submit" className="btn btn-secondary" disabled={!authorized || busy || !definition}>
         {busy ? 'Saving…' : rule ? 'Request rule investigation — approval required' : 'Request numeric experiment'}</button>

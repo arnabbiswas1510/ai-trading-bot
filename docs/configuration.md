@@ -146,6 +146,16 @@ allowed range). Scores move by at least one integer point. A deterministic
 rotation based on the training input chooses the bounded subset so the same
 directions are not permanently omitted. Explicit approved requests take priority.
 
+`disable_market_gate: true` is an explicit **research experiment field**, not an
+environment variable or live configuration override. It defaults to absent
+(recorded gate retained), requires investigation approval in the inbox, and
+runs one isolated, non-deployable comparison without numeric neighbors. The
+configured session counts and risk policy are unchanged; a zero-trade reference
+still fails the minimum-position requirement. Relaxed market thresholds are not
+supported. No change to `.env` or `MARKET_DIRECTION_FILTER_ENABLED` is required.
+See [activation and limits](interactive_calibration.md#research-only-market-gate-comparison)
+and `decisions/2026-12-10_research-only-market-gate-comparison.md`.
+
 Reviewed research leads in `research/calibration_hypotheses.py` are inserted once
 into the durable inbox. The November +3% Phase 2 arming request carries its
 historical provenance into its campaign; old observations do not count as future

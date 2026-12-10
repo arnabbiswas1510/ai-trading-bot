@@ -151,6 +151,36 @@ def test_comment_is_not_an_instruction_and_records_shared_identity(setup):
     assert store.audit[0]["data"]["actor"] == "operator"
 
 
+def test_market_gate_request_requires_explicit_investigation_approval(setup):
+    client, store = setup
+    body = {"expected_revision": 0, "action": "request_experiment",
+            "experiment": {"name": "market_off", "disable_market_gate": True}}
+    assert client.post("/api/calibration/experiments", json=body).status_code == 403
+    response = client.post("/api/calibration/experiments", json=body, headers=HEADERS)
+    assert response.status_code == 200
+    row = response.json()["proposal"]
+    assert row["kind"] == "rule"
+    assert row["status"] == "investigation_requested"
+    response = client.post(f"/api/calibration/proposals/{row['id']}/actions",
+                           json={"expected_revision": 0, "action": "approve_investigation"},
+                           headers=HEADERS)
+    assert response.status_code == 200
+    assert store.rows[row["id"]]["status"] == "investigation_approved"
+    assert store.rows["p"]["status"] == "ready"
+
+
+def test_market_gate_deployment_rejected_even_with_forged_ready_state(setup):
+    client, store = setup
+    store.rows["p"]["artifact"] = {"frozen": {"selection": {
+        "frozen_experiment": {"name": "market_off", "disable_market_gate": True}}}}
+    store.config["value"]["risk_policy"] = POLICY
+    response = post(client, "approve_deployment", artifact_sha256=store.rows["p"]["artifact_sha256"],
+                    expected_policy_revision=0)
+    assert response.status_code == 400
+    assert "research-only" in response.json()["detail"]
+    assert store.rows["p"]["status"] == "ready"
+
+
 def test_stale_revision_conflicts(setup):
     client, _ = setup
     assert post(client, "comment").status_code == 200

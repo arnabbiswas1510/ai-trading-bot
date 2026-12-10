@@ -27,6 +27,13 @@ duplicate, stale or future-dated index history, so live acquisition still fails
 closed rather than buying on unusable inputs. See
 `decisions/2026-09-30_shadow-decisions-and-supervised-research.md`.
 
+The research inbox can compare this recorded gate against a separately labelled
+simulated portfolio with the market gate disabled. This requires explicit
+investigation approval and cannot be deployed; it does not change any live buy
+rule or the recorded reference run. Other entry checks remain in force.
+See [research-only comparison](interactive_calibration.md#research-only-market-gate-comparison)
+and `decisions/2026-12-10_research-only-market-gate-comparison.md`.
+
 **Source:** `buying.py` — `run_market_open_buys()`, executed once at 09:30 ET
 (re-exported through `execution_agent`).
 Manual equivalent: `force_buy.py`. Manual replacements in `rotate_positions.py`

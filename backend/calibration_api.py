@@ -143,7 +143,7 @@ def _experiment(body):
             if value != int(value):
                 raise ValidationError(f"{key} must be an integer score.")
             normalized["decision_config"][key] = int(value)
-    rule = normalized["disable_ai_veto"] or any(
+    rule = normalized["disable_ai_veto"] or normalized.get("disable_market_gate", False) or any(
         ALLOWLIST[group][key] == "boolean"
         for group in ALLOWLIST for key in normalized[group]
     )
@@ -181,6 +181,9 @@ def _deployment_validation(row, settings, allow_candidate_runtime=False):
     import research_configuration
 
     artifact = row.get("artifact")
+    calibration.require(not (artifact or {}).get("frozen", {}).get("selection", {})
+                        .get("frozen_experiment", {}).get("disable_market_gate"),
+                        "Market-gate comparisons are research-only; deployment is forbidden.")
     calibration.require(isinstance(artifact, dict)
                         and row.get("artifact_sha256") == calibration.digest(artifact),
                         "Proposal artifact fingerprint mismatch.")

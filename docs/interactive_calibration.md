@@ -13,7 +13,8 @@ is mandatory, alongside all existing improvement and risk limits. Marked open
 holdings are included, so this is not entirely realized cash.
 
 Each frozen campaign has a visible evaluation end date and one outcome:
-**qualified** (awaiting your decision), **no change**, or **inconclusive**
+**qualified** (awaiting your decision), **no change**, **research complete**
+(a non-deployable rule comparison), or **inconclusive**
 (insufficient or unusable evidence). Ten future sessions does not guarantee ten
 completed positions or a profitable result. The window is never extended until
 it passes. Missing final evidence has a publication deadline at the next exchange
@@ -347,11 +348,62 @@ rule behavior. A hypothesis or an operator request for a broader change enters
 the inbox first; **approve investigation** grants research permission only.
 The shared engine can represent a limited set of rule experiments, including
 removing the AI veto or changing whether scale-out is enabled.
+An isolated market-gate-disabled comparison is also supported as described below.
 
 A request outside the engine's supported fields is marked as needing engine
 support. It is not simulated using a substitute rule. Other Prove-It bands/floors, trailing
 tiers, position limits, market-direction logic and arbitrary new strategies are
 not silently optimized by this release.
+
+### Research-only market-gate comparison
+
+The live market-direction protection and recorded reference portfolio remain
+unchanged. This feature compares that reference against a **separate simulated
+portfolio** with only its market gate disabled. It cannot place orders or produce
+an approved deployment artifact, even if its simulated return is better.
+
+1. Open **Calibration > Review & approve**, enter the existing operator token,
+   and expand **Request a new structured experiment** (or a linked follow-up).
+2. Name the experiment and select **Research only: disable market gate vs recorded
+   gate — approval required**. Choose **True** and submit the rule investigation.
+3. Open the saved request and choose **Approve investigation**. Submitting alone
+   does not authorize simulation. No environment variable or live trading switch
+   needs changing.
+4. With research enabled, the worker waits for the configured complete training
+   sessions from the compatible current source run. Older active/deferred
+   evaluations and pending recommendations retain their normal priority; this
+   request does not interrupt or erase them.
+5. Select the resulting **Research only: market gate disabled vs recorded gate**
+   campaign. **Benchmark detail** shows both portfolios; **Review & approve**
+   retains the full artifact and false-to-true gate-override records. **Simulated
+   activity** still describes the unchanged reference run, not the challenger.
+
+The comparison tests exactly one approved challenger, without automatic numeric
+neighbors or other rule changes. Unlike numeric tuning, it freezes that
+challenger even if the earlier training comparison ties or loses. It then uses
+the configured fixed future evaluation window, never extending it until a
+profitable result appears. Both portfolios start that window from the same
+verified baseline checkpoint; progress rebuilds the entire window, not a new
+portfolio each day. Training and evaluation profits must not be summed.
+
+Only the market gate is overridden. Schema and margin checks, AI veto, candidate
+quality gates, sizing, costs and exits still apply. The adapter requires complete
+schema3 hypothetical input coverage, including prices for candidate-only
+holdings. Missing evidence, unsupported paths or a source-run change remain
+failures, not permission to invent prices. Recorded inputs and existing evidence
+are immutable. This adapter does not change the source-engine fingerprint;
+normal package/configuration compatibility checks still apply. Old frozen
+calibration campaigns need their original research engine, not reinterpretation.
+
+The existing numeric risk policy remains visible and unchanged. **Zero baseline
+completed positions do not become sufficient evidence**: the minimum-position
+check still fails, and the final outcome is inconclusive. Even a numerically
+passing comparison is research-complete only, never eligible for deployment.
+This tests **disabled**, not relaxed thresholds. A relaxed gate requires a
+separate implementation verified against recorded index histories; the
+follow-up is tracked in the provisional decision register.
+
+See `decisions/2026-12-10_research-only-market-gate-comparison.md` for why.
 
 ## Your decisions
 

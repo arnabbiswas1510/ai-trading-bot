@@ -14,6 +14,7 @@ export const experimentFields = [
   ['exit_config.scale_out_fraction', 'Fraction of position sold at partial sale', 0.01, 0.99],
   ['exit_config.scale_out_enabled', 'Partial sale rule enabled — investigation approval required', 'boolean'],
   ['disable_ai_veto', 'Remove AI D-grade veto — investigation approval required', 'boolean'],
+  ['disable_market_gate', 'Research only: disable market gate vs recorded gate — approval required', 'boolean'],
 ];
 
 export function experimentPayload(name, field, value) {
@@ -28,6 +29,7 @@ export function experimentPayload(name, field, value) {
     if (value !== 'true' && value !== 'false') throw new Error('Choose true or false for this rule experiment.');
     parsed = value === 'true';
     if (field === 'disable_ai_veto' && !parsed) throw new Error('Keeping the recorded veto is not a changed experiment.');
+    if (field === 'disable_market_gate' && !parsed) throw new Error('Choose true for the separate research-only comparison; the baseline always retains its gate.');
   } else parsed = bounded(value, title, min, max);
   if (!field.includes('.')) return { name, [field]: parsed };
   const [group, key] = field.split('.');
@@ -89,6 +91,9 @@ export function settingsPayload(draft, expectedRevision) {
 
 export function deploymentEligibility(proposal, settings) {
   const reasons = [];
+  if (proposal?.artifact?.frozen?.selection?.frozen_experiment?.disable_market_gate === true) {
+    reasons.push('Market-gate comparisons are research-only and cannot be deployed.');
+  }
   if (proposal?.status !== 'ready') reasons.push('The proposal must be ready for review.');
   if (proposal?.artifact?.evaluation_complete !== true) {
     reasons.push('The predeclared evaluation window is not complete; provisional results cannot be approved.');

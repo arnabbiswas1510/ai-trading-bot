@@ -19,6 +19,13 @@ const proposal = { id: 'p1', status: 'ready', revision: 4, artifact_sha256: 'a'.
       evaluation: { frozen_candidate: { status: 'modeled', summary: { net_profit: 25 } } } } } };
 
 assert.equal(deploymentEligibility(proposal, settings).eligible, true);
+assert.deepEqual(experimentPayload('market_off', 'disable_market_gate', 'true'),
+  { name: 'market_off', disable_market_gate: true });
+assert.throws(() => experimentPayload('market_off', 'disable_market_gate', 'false'));
+const marketComparison = structuredClone(proposal);
+marketComparison.artifact.frozen.selection = { frozen_experiment: { disable_market_gate: true } };
+assert.equal(deploymentEligibility(marketComparison, settings).eligible, false);
+assert.throws(() => actionPayload(marketComparison, 'approve_deployment', '', settings), /research-only/);
 for (const profit of [null, undefined, '100', NaN, Infinity, -1, 0]) {
   const failed = structuredClone(proposal);
   failed.artifact.evaluation.evaluation.frozen_candidate.summary.net_profit = profit;

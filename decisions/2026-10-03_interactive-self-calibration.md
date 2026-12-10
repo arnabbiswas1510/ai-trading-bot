@@ -1,7 +1,12 @@
 # Automatic research with operator-approved strategy deployment
 
 Date: 2026-10-03
-Status: Accepted with the diagnostic-refresh, storage and [2026-12-04 calibration](2026-12-04_evidence-led-profitable-calibration.md) extensions; production activation requires the migration, credentials and deployment.
+Status: Accepted with the diagnostic-refresh, storage, [2026-12-04 calibration](2026-12-04_evidence-led-profitable-calibration.md) and [2026-12-10 research-only comparison](2026-12-10_research-only-market-gate-comparison.md) extensions; production activation requires the migration, credentials and deployment.
+
+> **2026-12-10:** A separately approved market-gate-disabled comparison freezes
+> its sole predeclared challenger even without a training gain. This is an
+> exception to profit-ranked selection, not a weakened promotion rule: it is
+> always non-deployable. Ordinary parameter search and live protection are unchanged.
 
 > **2026-12-04:** positive after-cost candidate profit is now mandatory alongside
 > relative improvement and risk limits. Reviewed hypotheses are retained as

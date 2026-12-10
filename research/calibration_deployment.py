@@ -99,6 +99,8 @@ def candidate_configuration(original, experiment):
             and original["exit_config"][arm_key] == original.get("shared_exit_rules", {}).get(shared_arm_key),
             "Phase 2 arming requires an explicit matching frozen configuration; start a new campaign")
     require(isinstance(experiment, dict), "Missing frozen experiment")
+    require(not experiment.get("disable_market_gate"),
+            "Market-gate comparisons are research-only; deployment is forbidden")
     require(not set(experiment) - {"name", "disable_ai_veto", *FIELDS},
             "Unsupported experiment keys")
     require(experiment.get("disable_ai_veto", False) is False,

@@ -3,6 +3,11 @@
 Date: 2026-09-30
 Status: Superseded in part by [dashboard live-entry control](2026-10-01_dashboard-live-entry-control.md) and [interactive self-calibration](2026-10-03_interactive-self-calibration.md); research and human deployment approval boundaries remain accepted.
 
+> **2026-12-10:** [Research-only market-gate comparison](2026-12-10_research-only-market-gate-comparison.md)
+> adds a predeclared, non-deployable challenger rather than a training-profit
+> winner. Its separate simulation may override the recorded market verdict only;
+> source evidence and all other gates remain intact. Ordinary selection is unchanged.
+
 > **2026-10-03:** Manual-only experiment orchestration is extended by automatic
 > bounded numeric search and a persistent research inbox. Future evaluation is
 > frozen before observations arrive. Live changes still require explicit

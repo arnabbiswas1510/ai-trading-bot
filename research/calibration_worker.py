@@ -283,16 +283,25 @@ class Worker:
             "risk_analytics": self._risk_bundle({"training": self._risk_analytics(data, frozen["selection"])}),
         }
         selected = frozen["selection"]["selected_name"]
+        comparison = frozen["selection"].get("recommendation") == "research_only_market_gate_comparison"
+        if comparison:
+            artifact["research_scope"] = (
+                "Market-gate-disabled comparison against the unchanged recorded baseline. "
+                "Predeclared challenger, not a training winner; never deployable. "
+                "Training and future windows start separately; the future window is continuous.")
         status = "no_change" if selected == "baseline" else "evaluating"
         if status == "no_change":
             artifact["completion"] = {
-                "outcome": "no_change", "at": frozen_at.isoformat(),
-                "reason": "No tested candidate improved the training reference; no future evaluation started.",
+                "outcome": "inconclusive" if comparison else "no_change", "at": frozen_at.isoformat(),
+                "reason": ("Market-gate challenger could not be modeled; inspect the rejected training trial. "
+                           "No future evaluation started." if comparison else
+                           "No tested candidate improved the training reference; no future evaluation started."),
             }
         new_proposal = {
             "id": identifier, "kind": "parameter",
             "parent_id": request["id"] if request else None,
-            "title": "No parameter change justified" if status == "no_change" else f"Evaluate {selected}",
+            "title": ("Research only: market gate disabled vs recorded gate" if comparison else
+                      "No parameter change justified" if status == "no_change" else f"Evaluate {selected}"),
             "status": status, "artifact": artifact,
             "artifact_sha256": calibrate_intraday.digest(artifact), "request": {},
         }
@@ -372,6 +381,11 @@ class Worker:
                            "human approval and separate deployment are still required."
                            if status == "ready" else "; ".join(reasons)),
             }
+            if artifact.get("research_scope") and not incomplete:
+                updated["completion"].update(
+                    outcome="research_complete",
+                    reason="Fixed market-gate comparison completed; not a deployable recommendation. "
+                           + "; ".join(reasons))
         self.store.update_proposal(
             proposal["id"], proposal["revision"],
             {"status": status, "artifact": updated, "artifact_sha256": calibrate_intraday.digest(updated)},
