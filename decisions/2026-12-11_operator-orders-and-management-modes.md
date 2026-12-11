@@ -76,3 +76,20 @@ manual polling occurs only at daemon idle boundaries, not in every `ib.sleep`.
 
 Current operator instructions: `docs/manual_trading.md`. Buy/sell/configuration
 docs and README link there; the research calibration engine is unchanged.
+
+## 2026-12-11 implementation addendum: completed-order evidence
+
+The final implementation reconciles IOC outcomes using executions deduplicated
+by execution ID and scoped to the account, contract and request reference.
+IBKR's completed-order response reports quantity through `order.filledQuantity`;
+its freshly constructed `orderStatus.filled` can still be zero. Treating that
+default as confirmed zero would leave a valid partial purchase unresolved and
+prevent LIVE management from adopting the purchased shares.
+
+Completed-order quantities corroborate executions; they do not replace them.
+A missing quantity is not a confirmed zero. Conflicting quantities or incomplete
+execution evidence retain the unresolved state and cash reservation, without
+resubmission. A cancelled remainder with matching fill evidence is terminal,
+and its purchased shares remain subject to the confirmed management authority.
+This implements the original unknown-outcome policy without relaxing ownership,
+cash, confirmation or mode-transition safeguards.

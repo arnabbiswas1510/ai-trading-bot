@@ -2625,13 +2625,13 @@
     "semantic_hash": ""
   },
   "decisions/2026-12-11_operator-orders-and-management-modes.md": {
-    "mtime": 1797005940.6700244,
-    "ast_hash": "d9c6578cba87ff1b980c0e40030ec503",
+    "mtime": 1797006990.211486,
+    "ast_hash": "eaadc646cc5846cd14bb93cdfa84990c",
     "semantic_hash": ""
   },
   "docs/manual_trading.md": {
-    "mtime": 1797005940.657892,
-    "ast_hash": "532eea799230ea9043ea21381b485dd3",
+    "mtime": 1797006990.2293594,
+    "ast_hash": "3232c590d7276b54f9f5e8f0e65e5285",
     "semantic_hash": ""
   }
 }

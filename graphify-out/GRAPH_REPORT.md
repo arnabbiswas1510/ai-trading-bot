@@ -1,16 +1,16 @@
 # Graph Report - ai-trading-bot  (2026-12-11)
 
 ## Corpus Check
-- 508 files · ~694,733 words
+- 508 files · ~694,916 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 8049 nodes · 15388 edges · 577 communities (482 shown, 95 thin omitted)
+- 8050 nodes · 15389 edges · 587 communities (494 shown, 93 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 505 edges (avg confidence: 0.7)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `648a049e`
+- Built from commit: `ef166ea5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -35,7 +35,7 @@
 - _pos
 - Decision: Repository-Wide Dead Code Cleanup
 - FMPClient
-- exit_rules.py
+- Client
 - breakout_bt.py
 - make_position
 - shadow_worker.py
@@ -64,7 +64,7 @@
 - Decision: Breakout Quality Floor + Quota Waterfall
 - Decision: Armed Trailing Exit for Day 0-6 Loss-Cutting Signals
 - rank_policy_bt.py
-- BrokerPositionError
+- assert_schema_ok
 - docker-compose.yml
 - test_research_migration.py
 - verify-build.mjs
@@ -93,7 +93,7 @@
 - _make_pos
 - AAPL
 - FMP API Integration
-- Centralise STOP_LOSS_PCT and COOLING_OFF_DAYS in config.py
+- Cooling-off is 3 days — measured, not inherited
 - IBKR API Integration
 - OpenAI API Integration
 - test_decision_review.py
@@ -207,11 +207,11 @@
 - DVN
 - DXCM
 - DY
-- Client
+- cancel_confirmed_sells
 - EBAY
 - ECL
 - ECO
-- test_plateau_rotation.py
+- make_trigger
 - EME
 - EMR
 - EOG
@@ -259,7 +259,7 @@
 - Decision: Scope the volume surge gate to confirmed breakouts only
 - _call
 - Decision: Anchor the OCA upper leg to current price × ATR, not to the entry price
-- TestManagedTickers
+- main_loop
 - _Query
 - The Prove-It Stop — one loss rule replaces five
 - test_oca_managed_exit.py
@@ -287,13 +287,13 @@
 - Fail loudly on Telegram when the agent cannot reach IBKR
 - Disable the breakout failure penalty — it scored every trade identically
 - AI evaluator: replace the velocity ladder with volatility fit
-- bardata.py
+- entry_bt.py
 - compute_final_score
 - Sell-state transition notifications
 - NBIX sell price was reconstructed from the wrong day's FMP quote
 - _client
 - TeeLogger
-- compute_exit_shadows
+- exit_rules.py
 - Backtesting
 - test_telegram_notifier.py
 - Commission accounting, and the RLS policy gap that hid it
@@ -344,14 +344,14 @@
 - _RowQuery
 - CostModel
 - _trig
-- apply_calibration_artifact.py
+- test_exit_rule_replay.py
 - Cap every position at one equal-weight share of equity
 - test_log_shipping.py
 - AI-value A/B replay harness (does the AI actually pick winners?)
 - Earnings blackout, dead news feed fix, and AI news-disqualifier veto
 - ._send_multi
 - notifier
-- two_session_raw_records
+- TestAtrAutoUpperLeg
 - _held
 - November exit-parameter review: retain settings, investigate the +3% arm
 - test_sell_safety.py
@@ -383,10 +383,10 @@
 - Trade lifecycle — how winners and losers are treated
 - manual_orders.py
 - restart_and_health_check.py
-- Reconcile `buy_price` against IBKR `averageCost`, and sum the dashboard headline from the rows
+- 2026-10-01_dashboard-live-entry-control.md
 - execution_agent.py
 - run_market_open_buys
-- research_client
+- research_storage.py
 - Split execution_agent.py orchestrators into focused modules
 - compute_pre_breakout_quality_score
 - CalibrationDashboard.jsx
@@ -410,7 +410,7 @@
 - intraday_capture.py
 - test_unconfigured_send_is_no_longer_silent
 - fail
-- Telegram
+- check_supabase_health.py
 - test_intraday_capture.py
 - initialize
 - 2026-09-28 — Bitwarden `secret list` is scoped to one project (fail-closed)
@@ -438,10 +438,10 @@
 - Statistical-rigor harness for the strategy backtester (fidelity item #6)
 - fetch_5min
 - TestSmartExitRuleScoping
-- entry_bt.py
+- thesis_bt.py
 - session_bounds
 - Share the Bitwarden bootstrap token; resolve the project by name
-- render_env.py
+- _Replay
 - proveit_configs
 - config
 - test_importing_the_module_registers_no_shutdown_hook
@@ -537,19 +537,19 @@
 - test_shadow_startup.py
 - Commands
 - calibration_worker.py
-- .test_hwm_date_not_updated_when_price_falls
+- _LedgerQuery
 - test_datasource_unavailable.py
 - MemoryStore
 - 2026-09-30_shadow-decisions-and-supervised-research.md
 - test_calibration_risk_refresh_store.py
-- TestSizing
-- ExitDecision
+- market_regime.py
+- _run_monitor
 - telegram_notifier.py
 - Interactive self-calibration
 - _print_skip
 - test-calibration-dashboard.mjs
 - equity_capped_position_size
-- isolated
+- Reason-aware cooling-off: loss exits block, profit exits don't
 - DailyCalibrationHealth.jsx
 - 2026-09-27 — Exit-rule shadow logger (measure Q1 arm@+3% and Q2 5% give-back trail in production, without trading on them)
 - test_portfolio_replay_chronology.py
@@ -560,20 +560,29 @@
 - 2026-09-27 — Startup crashes ship to Supabase; execution_agent import cycle removed
 - Unified, evidence-scoped calibration visibility
 - Operator purchases and position management
-- FakeIssues
+- MemoryStore
 - _earnings_blackout_days_until
 - test-manual-orders.mjs
+- _RotationBroker
+- Price the lot from its own fills, and make cooling-off broker-aware
+- Cooling-off is return-neutral, not a profit rule — measured, kept at 3 days
+- Centralise STOP_LOSS_PCT and COOLING_OFF_DAYS in config.py
 - trigger_audit.py
 - backup_local_research.sh
 - Tech Debt & Functional Requirements Tracker
+- Reconcile `buy_price` against IBKR `averageCost`, and sum the dashboard headline from the rows
 - Evidence-scoped daily calibration health check
+- Operator-confirmed purchases and reversible UI position management
+- capture_phase
 - CalibrationRiskMetrics.jsx
 - 20261211_manual_position_ownership.sql
+- main
 - ._run_with_earnings
+- TestMarketGates
 - Automatic research with operator-approved strategy deployment
 - Move research out of Supabase onto the production filesystem
 - Daily independent Supabase source-health monitoring
-- Record intraday evidence and compare strategies from the actual account
+- 2026-10-04_trading-only-backup-scope.md
 - AMTM
 - BDX
 - BNY
@@ -593,8 +602,6 @@
 10. `CalibrationStore` - 40 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `ReplayConfig` --uses--> `CostModel`  [INFERRED]
-  research/live_rule_replay.py → trade_costs.py
 - `SettingsInput` --uses--> `CalibrationStore`  [INFERRED]
   backend/calibration_api.py → research/calibration_store.py
 - `SettingsInput` --uses--> `StoreUnavailable`  [INFERRED]
@@ -603,11 +610,13 @@
   backend/calibration_api.py → research/calibration_store.py
 - `ActionInput` --uses--> `CalibrationStore`  [INFERRED]
   backend/calibration_api.py → research/calibration_store.py
+- `ActionInput` --uses--> `StoreUnavailable`  [INFERRED]
+  backend/calibration_api.py → research/calibration_store.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (577 total, 95 thin omitted)
+## Communities (587 total, 93 thin omitted)
 
 ### Community 0 - "compute_liquidity_score"
 Cohesion: 0.12
@@ -634,11 +643,11 @@ Cohesion: 0.11
 Nodes (17): Exception, Snapshot for persistence/display. Pure — performs no network I/O., Send message to all configured chat IDs. Never raises.          Returns True onl, Fires from technical_screener.py when breakouts are pushed to the database., Fires from ai_evaluator.py after all 5-component scores are computed.         Sh, Fires after a successful IBKR market buy order is filled and recorded., Fires when a buy order placement on IBKR fails., Fires when the buy loop is stopped after a failed order attempt.          Distin (+9 more)
 
 ### Community 6 - "conftest.py"
-Cohesion: 0.06
-Nodes (38): build_ibkr_price_map(), get_position_price(), IBKR-first live price for an OPEN position, with FMP fallback.      Live trades, Return {symbol: mark} for the TARGET account's open positions only.      The bot, isolated_entry_control(), make_ohlcv_data(), make_portfolio_item(), mock_ib() (+30 more)
+Cohesion: 0.05
+Nodes (39): build_ibkr_price_map(), get_position_price(), IBKR-first live price for an OPEN position, with FMP fallback.      Live trades, Return {symbol: mark} for the TARGET account's open positions only.      The bot, isolated_entry_control(), make_ohlcv_data(), make_portfolio_item(), mock_ib() (+31 more)
 
 ### Community 7 - "HTTP"
-Cohesion: 0.19
+Cohesion: 0.18
 Nodes (19): test_network_errors_are_redacted(), test_telegram_http_200_without_ok_is_a_failure_and_redacts_response(), HTTP, parametrize, Offline source-health contracts: synthetic credentials, no production requests., response(), test_alert_destinations_independent_and_failed_check_stays_failed(), test_authenticated_minimal_read_accepts_empty_table() (+11 more)
 
 ### Community 8 - "MonitorRecorder"
@@ -666,8 +675,8 @@ Cohesion: 0.07
 Nodes (29): dependencies, lucide-react, react, react-dom, recharts, devDependencies, @types/react, @types/react-dom (+21 more)
 
 ### Community 14 - "_coil"
-Cohesion: 0.14
-Nodes (15): check_pre_breakout_coil(), Detects stocks coiling toward an imminent breakout (VCP / handle setup).      AL, _coil(), _make_df(), 15% below 52w high -> beyond 8% proximity -> None., At or above 52w high -> confirmed breakout territory -> None., Close (77) below SMA-50 (~90) -> below trend -> None., Stock -5% vs SPY +15% -> low RS -> None. (+7 more)
+Cohesion: 0.16
+Nodes (13): _coil(), _make_df(), 15% below 52w high -> beyond 8% proximity -> None., At or above 52w high -> confirmed breakout territory -> None., Close (77) below SMA-50 (~90) -> below trend -> None., Stock -5% vs SPY +15% -> low RS -> None., Recent 3d avg vol 1.1x 50d avg -> sellers still active -> None., Strictly descending then tiny uptick: must compare vs prior row.         Use all (+5 more)
 
 ### Community 15 - "ExitDetailPanel.jsx"
 Cohesion: 0.17
@@ -678,8 +687,8 @@ Cohesion: 0.12
 Nodes (28): _bg_update_fmp_cache(), DataSourceUnavailable, get_account_balances(), get_cash_flows(), get_daily_triggers(), get_db_connection(), get_positions(), get_screener_results() (+20 more)
 
 ### Community 17 - "_pos"
-Cohesion: 0.09
-Nodes (11): _pos(), PCT_FROM_PRICE is momentum-following by construction: re-anchoring to the     op, The upper leg must stay reachable however far underwater the position is.      B, The whole point: a deep loser gets the same target as a winner., On DELL, breakeven needed +5.85%; ATR_AUTO needs 3.8%., A bare `INSERT INTO exit_requests (ticker) VALUES (...)` path., Optimistic leg must be looser than the protective one, at any ATR., TestAtrAutoUpperLeg (+3 more)
+Cohesion: 0.16
+Nodes (5): _pos(), PCT_FROM_PRICE is momentum-following by construction: re-anchoring to the     op, TestLimitCap, TestResolveLimit, TestResolveTrail
 
 ### Community 18 - "Decision: Repository-Wide Dead Code Cleanup"
 Cohesion: 0.20
@@ -689,21 +698,21 @@ Nodes (9): Bug found and fixed while investigating (tightly coupled — not a, D
 Cohesion: 0.09
 Nodes (22): FMPClient, DataFrame, Fetch annual balance sheets using stable endpoint., Calculate institutional holdings percentage.         Gracefully falls back to a, Query stable stock-screener to find active US growth equities.         Gracefull, Fetch current price, moving averages, volume, 52w range and shares outstanding u, Fetch historical daily prices and format as pandas DataFrame using stable EOD en, Fetch quarterly or annual income statements using stable endpoint. (+14 more)
 
-### Community 20 - "exit_rules.py"
-Cohesion: 0.09
-Nodes (37): _active_sells(), Refresh all clients' orders, retaining local submissions not yet echoed., hard_stop_price(), _infer_exit_type(), _position_atr_pct(), prove_it_is_proven(), prove_it_p1_threshold_pct(), prove_it_stop_level() (+29 more)
+### Community 20 - "Client"
+Cohesion: 0.08
+Nodes (32): extract_fill_commission(), _fill_sink_failure(), has_prior_round_trip(), _iso_shift_minutes(), lot_buy_basis_from_fills(), persist_fill(), Exception, Fill ingestion & commission accounting, extracted from execution_agent.py (see d (+24 more)
 
 ### Community 21 - "breakout_bt.py"
-Cohesion: 0.14
-Nodes (22): daily(), dyn_trail(), find_breakouts(), indicators(), Breakout-population backtest.  Addresses a selection-bias problem: the exit para, Daily bars from the committed benchmark dataset — no network, no rate limit., Enter at the open the day after the signal; exit per cfg on daily bars., run() (+14 more)
+Cohesion: 0.16
+Nodes (17): daily(), find_breakouts(), indicators(), Breakout-population backtest.  Addresses a selection-bias problem: the exit para, Daily bars from the committed benchmark dataset — no network, no rate limit., Enter at the open the day after the signal; exit per cfg on daily bars., run(), sim_trade() (+9 more)
 
 ### Community 22 - "make_position"
 Cohesion: 0.05
-Nodes (39): make_position(), Factory for a portfolio_positions Supabase row.      hwm_rs_score: RS score on t, test_trailing_stop.py — Unit tests for place_trailing_stop() and the self-healin, TestExecuteSellCancelsTrailingStopFirst, parametrize, test_reconcile.py — Tests for reconcile_with_ibkr() four reconcile cases.  Criti, Case 3: IBKR and Supabase both have 100 shares → no share-count write., The IBKR valuation columns are what let the read-only web container render     t (+31 more)
+Nodes (39): make_position(), Factory for a portfolio_positions Supabase row.      hwm_rs_score: RS score on t, parametrize, test_reconcile.py — Tests for reconcile_with_ibkr() four reconcile cases.  Criti, Case 3: IBKR and Supabase both have 100 shares → no share-count write., The IBKR valuation columns are what let the read-only web container render     t, marketPrice/marketValue/unrealizedPNL are persisted verbatim from IBKR., IBKR is the authority on both share count and price. Recomputing         shares (+31 more)
 
 ### Community 23 - "shadow_worker.py"
-Cohesion: 0.10
-Nodes (20): Import-safe strategy settings shared with the live agent, never a broker client., Route input transports without changing fingerprinted simulation code., ResearchSourceClient, Expose only SELECT operations on live/source tables, with bounded pagination., ReadOnlySources, main(), next_tick(), parser() (+12 more)
+Cohesion: 0.08
+Nodes (29): effective_config(), Import-safe strategy settings shared with the live agent, never a broker client., Same captured shape as live instrumentation, without importing its daemon., Route input transports without changing fingerprinted simulation code., ResearchSourceClient, research_client(), InputProducer, Only a durable frame may make later history references sufficient. (+21 more)
 
 ### Community 24 - "configuration.md"
 Cohesion: 0.24
@@ -746,8 +755,8 @@ Cohesion: 0.14
 Nodes (13): Backtest-corrected exit parameters; keep the entry tightening, Consequences, Context, Decision, Fidelity limits (important), Finding 1 — there was no right tail to protect, Finding 2 — ablation: only one of the four exit changes helps, Finding 3 — the early-loss reasoning was simply wrong (+5 more)
 
 ### Community 34 - "make_supabase_mock"
-Cohesion: 0.07
-Nodes (38): make_ibkr_fill(), make_supabase_mock(), make_trigger(), Factory for a daily_triggers Supabase row.      final_score defaults to 75 (a no, Factory for an ibkr_fills Supabase row.      fill_time: full ISO timestamp overr, Returns a MagicMock Supabase client where each table's queries return     realis, test_new_buys_blocked_on_short_or_unknown_inventory(), test_short_arriving_after_preflight_blocks_buy_submission() (+30 more)
+Cohesion: 0.06
+Nodes (38): make_ibkr_fill(), make_supabase_mock(), Factory for an ibkr_fills Supabase row.      fill_time: full ISO timestamp overr, Returns a MagicMock Supabase client where each table's queries return     realis, parametrize, test_manual_buy_cannot_cover_unexpected_short(), test_new_buys_blocked_on_short_or_unknown_inventory(), test_short_quarantines_reconciliation_even_with_empty_portfolio() (+30 more)
 
 ### Community 35 - "IBKR TOTP Setup Guide — Automated 2FA for Live Trading Bot"
 Cohesion: 0.11
@@ -779,7 +788,7 @@ Nodes (15): _learning(), _penalty_at(), fixture, parametrize, Tests for the brea
 
 ### Community 42 - "test_calibration_api.py"
 Cohesion: 0.08
-Nodes (54): candidate_verification(), evidence(), post(), fixture, parametrize, Isolated research API authorization, state and exact-evidence approval contracts, rule_provenance(), setup() (+46 more)
+Nodes (54): artifact_digest(), candidate_verification(), evidence(), post(), fixture, parametrize, Isolated research API authorization, state and exact-evidence approval contracts, rule_provenance() (+46 more)
 
 ### Community 43 - "test_ci_import_hygiene.py"
 Cohesion: 0.18
@@ -802,12 +811,12 @@ Cohesion: 0.33
 Nodes (5): Decision, Decision: Armed Trailing Exit for Day 0-6 Loss-Cutting Signals, Files changed, Problem, Why these specific numbers
 
 ### Community 48 - "rank_policy_bt.py"
-Cohesion: 0.23
-Nodes (14): build(), find_triggers(), _indicators(), per_type(), _rank_key(), Counterfactual replay: trigger-RANKING policy A (score-first) vs B (confirmed-fi, Point-in-time SPY 12-week (60 trading day) return, keyed by date., Replay BOTH screener detectors bar-by-bar, using production scoring.      Return (+6 more)
+Cohesion: 0.27
+Nodes (12): build(), find_triggers(), _indicators(), per_type(), _rank_key(), Counterfactual replay: trigger-RANKING policy A (score-first) vs B (confirmed-fi, Point-in-time SPY 12-week (60 trading day) return, keyed by date., Replay BOTH screener detectors bar-by-bar, using production scoring.      Return (+4 more)
 
-### Community 49 - "BrokerPositionError"
-Cohesion: 0.07
-Nodes (48): BrokerPositionError, confirmed_long_quantity(), RuntimeError, Broker inventory cannot safely authorize an order., Return a positive whole-share holding, never a stale ledger quantity., require_no_short_positions(), assert_schema_ok(), equity_capped_position_size() (+40 more)
+### Community 49 - "assert_schema_ok"
+Cohesion: 0.33
+Nodes (4): assert_schema_ok(), equity_capped_position_size(), Verify risk-rule columns exist. Returns False when new buys must be blocked., Dollar allocation for one new position, never exceeding an equal-weight     shar
 
 ### Community 51 - "test_research_migration.py"
 Cohesion: 0.05
@@ -822,8 +831,8 @@ Cohesion: 0.17
 Nodes (11): 1. Fail closed on un-vetted triggers (`execution_agent.py`), 2026-08-04 — Fix silent AI-evaluation gap and fail closed on un-vetted triggers, 2. Batch the AI calls (`ai_evaluator.py`), 3. Demand completeness in the prompt, 4. Validate and retry, then alert, Consequences, Context, Decision (+3 more)
 
 ### Community 54 - "is_power_hold_active"
-Cohesion: 0.07
-Nodes (22): is_power_hold_active(), O'Neil 8-week hold rule.      True while a position is inside its protected wind, patch_everywhere(), Patch `name` on EVERY loaded project module that binds it.      Python imports c, TestQueueResilience, _client(), _pos(), test_power_hold.py - Tests for the O'Neil 8-week hold rule.  From "How to Make M (+14 more)
+Cohesion: 0.06
+Nodes (25): is_power_hold_active(), O'Neil 8-week hold rule.      True while a position is inside its protected wind, maybe_arm_power_hold(), Persists the power-hold flag the first time a position qualifies.      Returns T, patch_everywhere(), Patch `name` on EVERY loaded project module that binds it.      Python imports c, TestManagedTickers, TestQueueResilience (+17 more)
 
 ### Community 55 - "Plateau exit: optimise capital velocity, not per-trade expectancy"
 Cohesion: 0.18
@@ -854,8 +863,8 @@ Cohesion: 0.17
 Nodes (11): 1. The wide profit ladder wins on the real population, 2. The Intraday Loss Minimiser is the most damaging exit in the system, 3. The 7% base trailing stop is too tight — not acted on yet, 4. The breakout timing signal has no measurable edge, Consequences, Context, Decision, Findings (+3 more)
 
 ### Community 63 - "strategy_backtest.py"
-Cohesion: 0.09
-Nodes (37): _cagr(), _ema(), _make_trade(), _max_consecutive_losses(), _max_underwater_days(), backend/backtester.py  Runs a historical simulation of the CAN SLIM breakout tra, One closed (or partially closed) trade record, in the shape the API/UI     and t, Historical simulation of the CAN SLIM breakout strategy.      Position sizing ma (+29 more)
+Cohesion: 0.10
+Nodes (38): _cagr(), _ema(), _make_trade(), _max_consecutive_losses(), _max_underwater_days(), backend/backtester.py  Runs a historical simulation of the CAN SLIM breakout tra, One closed (or partially closed) trade record, in the shape the API/UI     and t, Historical simulation of the CAN SLIM breakout strategy.      Position sizing ma (+30 more)
 
 ### Community 64 - "ai_evaluator.py"
 Cohesion: 0.11
@@ -909,9 +918,9 @@ Nodes (26): test_ui_monitor_never_scales_sells_rotates_or_repairs_in_calibrating
 Cohesion: 0.50
 Nodes (4): end, rows, start, AAPL
 
-### Community 80 - "Centralise STOP_LOSS_PCT and COOLING_OFF_DAYS in config.py"
-Cohesion: 0.05
-Nodes (40): Alternatives considered, Centralise STOP_LOSS_PCT and COOLING_OFF_DAYS in config.py, Consequences, Context, Decision, Guard, Consequences, Context (+32 more)
+### Community 80 - "Cooling-off is 3 days — measured, not inherited"
+Cohesion: 0.22
+Nodes (9): 0 days is worse, 7 days is measurably wrong, Confound, stated plainly, Consequences, Context, Cooling-off is 3 days — measured, not inherited, Decision, Evidence (+1 more)
 
 ### Community 83 - "test_decision_review.py"
 Cohesion: 0.08
@@ -950,8 +959,8 @@ Cohesion: 0.25
 Nodes (7): API Compatibility, Correction Note (2026-07-24), Decision, Decision: Backtester Accuracy Rewrite, Files Changed, New Metrics Added (13), Problem
 
 ### Community 96 - "test_manual_orders.py"
-Cohesion: 0.11
-Nodes (52): ManualOrderWorker, confirm_mode(), pending_mode(), request_mode(), status(), update(), broker(), claim() (+44 more)
+Cohesion: 0.12
+Nodes (56): ManualOrderWorker, blocked_tickers(), confirm_mode(), pending_mode(), request_mode(), status(), update(), Order (+48 more)
 
 ### Community 97 - "ABBV"
 Cohesion: 0.50
@@ -1103,7 +1112,7 @@ Nodes (4): end, rows, start, BAM
 
 ### Community 134 - "test_shadow_worker.py"
 Cohesion: 0.08
-Nodes (46): fmp_symbol(), Translate dotted A/B share classes, not exchange suffixes or broker symbols., effective_config(), Same captured shape as live instrumentation, without importing its daemon., build_seed(), InputProducer, PublicMarketData, Only a durable frame may make later history references sufficient. (+38 more)
+Nodes (41): fmp_symbol(), Translate dotted A/B share classes, not exchange suffixes or broker symbols., build_seed(), PublicMarketData, Expose only SELECT operations on live/source tables, with bounded pagination., ReadOnlySources, Market, Sources (+33 more)
 
 ### Community 135 - "BE"
 Cohesion: 0.50
@@ -1130,8 +1139,8 @@ Cohesion: 0.50
 Nodes (4): end, rows, start, BN
 
 ### Community 141 - "test_research_diagnostics.py"
-Cohesion: 0.25
-Nodes (17): emit(), Start one logger per process; repeated calls return the original handle., start(), message(), test_async_start_idempotence_and_schema(), test_at_least_once_retry_preserves_diagnostic_id(), test_bounded_close_persists_queue(), test_close_persists_coalesced_counts() (+9 more)
+Cohesion: 0.26
+Nodes (16): emit(), Start one logger per process; repeated calls return the original handle., start(), message(), test_async_start_idempotence_and_schema(), test_at_least_once_retry_preserves_diagnostic_id(), test_bounded_close_persists_queue(), test_close_persists_coalesced_counts() (+8 more)
 
 ### Community 142 - "AMZN"
 Cohesion: 0.50
@@ -1146,8 +1155,8 @@ Cohesion: 0.29
 Nodes (6): Consequences, Context, Decision, Make MAX_POSITIONS a single env-driven constant, Note on test isolation, Verification
 
 ### Community 145 - "Why"
-Cohesion: 0.07
-Nodes (24): A mechanical guard against omission, Alternatives rejected, Decision, Export in the runner, not on the box, Failing loudly, Files changed, Full snapshots, not row-level deltas, Hive partitioning, with `table_name` rather than `table` (+16 more)
+Cohesion: 0.14
+Nodes (14): A mechanical guard against omission, Alternatives rejected, Decision, Export in the runner, not on the box, Failing loudly, Files changed, Full snapshots, not row-level deltas, Hive partitioning, with `table_name` rather than `table` (+6 more)
 
 ### Community 146 - "CARR"
 Cohesion: 0.50
@@ -1345,9 +1354,9 @@ Nodes (4): end, rows, start, DXCM
 Cohesion: 0.50
 Nodes (4): end, rows, start, DY
 
-### Community 195 - "Client"
-Cohesion: 0.09
-Nodes (34): _build_failed_params_snapshot(), Build a failure-parameter snapshot for breakout_learnings.      Preferred source, Persist a single breakout_learnings row. Non-fatal by design., _write_breakout_learning_row(), Order, arm_exit(), cancel_ticker_sell_orders(), _close_exit_request() (+26 more)
+### Community 195 - "cancel_confirmed_sells"
+Cohesion: 0.07
+Nodes (57): _active_sells(), BrokerPositionError, cancel_confirmed_sells(), confirmed_long_quantity(), RuntimeError, Complete, account-scoped broker inventory for safety decisions., Cancel this client's sells and require terminal acknowledgements., Authorize one sell or a staged OCA pair against fresh broker inventory. (+49 more)
 
 ### Community 196 - "EBAY"
 Cohesion: 0.50
@@ -1361,9 +1370,9 @@ Nodes (4): end, rows, start, ECL
 Cohesion: 0.50
 Nodes (4): end, rows, start, ECO
 
-### Community 199 - "test_plateau_rotation.py"
-Cohesion: 0.12
-Nodes (22): _full_portfolio(), _hwm(), test_plateau_rotation.py — Tests for the simplified 2-rule plateau rotation stra, Even with large RS decay (>15 pts from HWM), RS_DECAY is never recommended., hwm_rs_score write was removed from EOD metrics loop — column stays dormant., Tests that hwm_rs_score is NOT written to the DB in any circumstance.     The co, days_since_hwm=0 (new HWM today) → hwm_rs_score must NOT be written (column dorm, days_since_hwm=3 (stalling) → hwm_rs_score must NOT be in any update payload. (+14 more)
+### Community 199 - "make_trigger"
+Cohesion: 0.07
+Nodes (40): make_trigger(), Factory for a daily_triggers Supabase row.      final_score defaults to 75 (a no, _full_portfolio(), _hwm(), test_plateau_rotation.py — Tests for the simplified 2-rule plateau rotation stra, Even with large RS decay (>15 pts from HWM), RS_DECAY is never recommended., hwm_rs_score write was removed from EOD metrics loop — column stays dormant., Tests that hwm_rs_score is NOT written to the DB in any circumstance.     The co (+32 more)
 
 ### Community 200 - "EME"
 Cohesion: 0.50
@@ -1446,8 +1455,8 @@ Cohesion: 0.50
 Nodes (4): end, rows, start, COR
 
 ### Community 222 - "test_volatility_fit.py"
-Cohesion: 0.13
-Nodes (19): Classify a candidate's ATR against the stop ladder it will actually trade., volatility_fit(), _prompt_source(), parametrize, test_volatility_fit.py — pins the volatility-fit classifier and the redefined `e, The exact failure mode: an unbounded 'faster is better' rubric., The regression under test. 2.5 x ATR is clamped at 12%, so above 4.8%/day     th, Tone must be a band, not a ramp: warn -> good -> bad as ATR rises. (+11 more)
+Cohesion: 0.11
+Nodes (24): est_days_to_lock(), Trading days to reach the +5% profit lock at the average ATR pace.      Returns, Classify a candidate's ATR against the stop ladder it will actually trade., volatility_fit(), _prompt_source(), parametrize, test_volatility_fit.py — pins the volatility-fit classifier and the redefined `e, The exact failure mode: an unbounded 'faster is better' rubric. (+16 more)
 
 ### Community 223 - "Forward-return backfill for trigger_history (and the prune we did NOT build)"
 Cohesion: 0.22
@@ -1478,8 +1487,8 @@ Cohesion: 0.13
 Nodes (15): App(), describeApiFailure(), BreakoutDetailPanel(), BreakoutsView(), BreakoutTable(), sortByConviction(), activeStates, dollars() (+7 more)
 
 ### Community 230 - "Broker"
-Cohesion: 0.08
-Nodes (50): _place_sell(), Place a marketable limit SELL for the given position.      Uses IBKR delayed pri, market_exit(), bar(), parametrize, Offline regression guards for the legacy historical exit experiments., scale_config(), test_armed_full_exit_prevents_later_scale() (+42 more)
+Cohesion: 0.06
+Nodes (61): _cancel_existing_sells(), _confirmed_exit_fill(), _confirmed_remaining(), _get_portfolio(), _held_quantity(), main(), _own_sell_executions(), _pick_from_menu() (+53 more)
 
 ### Community 231 - "market_gate_bt.py"
 Cohesion: 0.20
@@ -1540,6 +1549,10 @@ Nodes (5): _call(), _client_ok(), tests/test_sell_state.py  Tests for the sell-s
 ### Community 246 - "Decision: Anchor the OCA upper leg to current price × ATR, not to the entry price"
 Cohesion: 0.29
 Nodes (6): Consequences, Decision, Decision: Anchor the OCA upper leg to current price × ATR, not to the entry price, Guard, Polling, not LISTEN/NOTIFY, Problem
+
+### Community 247 - "main_loop"
+Cohesion: 0.09
+Nodes (23): flush_logs_quietly(), flush_logs_to_supabase() that also swallows client-construction errors.      Eve, _count_open_positions(), _flush_logs_on_shutdown(), get_supabase_client(), install_shutdown_log_flush(), main(), main_loop() (+15 more)
 
 ### Community 248 - "_Query"
 Cohesion: 0.07
@@ -1614,8 +1627,8 @@ Cohesion: 0.22
 Nodes (8): 1. The labels were partly invented, 2. Half the exits recorded no numbers at all, Consequences, Context, Decision, Exit detail panel, and the removal of fabricated exit reasons, Guards, Not done
 
 ### Community 266 - "evaluate_exit"
-Cohesion: 0.11
-Nodes (38): _armed_deadline_reason(), config_from_module(), evaluate_exit(), ExitConfig, ExitContext, _prove_it_reason(), exit_core.py — the PURE per-cycle exit decision shared by the live monitor and t, Immutable snapshot of every threshold the exit decision reads.      Built from t (+30 more)
+Cohesion: 0.09
+Nodes (45): _armed_deadline_reason(), config_from_module(), evaluate_exit(), ExitConfig, ExitContext, ExitDecision, _prove_it_reason(), exit_core.py — the PURE per-cycle exit decision shared by the live monitor and t (+37 more)
 
 ### Community 267 - "Relative strength is measured but not ranked — shadow `rs_percentile` column"
 Cohesion: 0.20
@@ -1634,8 +1647,8 @@ Cohesion: 0.27
 Nodes (12): cagr_from(), paired_block_bootstrap(), Corrected bootstrap for config comparisons.  THE BUG (boot.py):     diffs = cagr, Draw circular blocks with Geometric(1/mean_len) lengths until >= ndays., Return (median diff, 5th, 95th, P(a>b)) for CAGR_a - CAGR_b., Reproduces the ORIGINAL (buggy) method, for comparison only., RNG, single_ci() (+4 more)
 
 ### Community 271 - "research_diagnostics.py"
-Cohesion: 0.12
-Nodes (19): close(), _context(), Diagnostics, _identifier(), _now(), _post(), Credential-safe, independent research diagnostics with at-least-once delivery., Never stringify errors, inspect source lines, or retain response bodies. (+11 more)
+Cohesion: 0.10
+Nodes (25): close(), _context(), credential_state(), Diagnostics, _identifier(), _key_state(), _now(), _post() (+17 more)
 
 ### Community 272 - "Fail loudly on Telegram when the agent cannot reach IBKR"
 Cohesion: 0.33
@@ -1649,9 +1662,9 @@ Nodes (8): Consequences, Context, Decision, Disable the breakout failure penalty
 Cohesion: 0.17
 Nodes (11): AI evaluator: replace the velocity ladder with volatility fit, Consequences, Context, Correction: the slot-width framing above is too strong, Decision, Is CAN SLIM's 20-25% target simply wrong?, Measurement, One result that IS clean (+3 more)
 
-### Community 275 - "bardata.py"
-Cohesion: 0.25
-Nodes (10): coverage(), daily(), manifest(), Read-only loader for the committed benchmark price dataset.  The dataset lives i, Daily bars ascending by date, or None if the symbol is not in the dataset., Sorted union of dates across the given symbols (default: all)., symbols(), _table() (+2 more)
+### Community 275 - "entry_bt.py"
+Cohesion: 0.19
+Nodes (14): coverage(), daily(), manifest(), Read-only loader for the committed benchmark price dataset.  The dataset lives i, Daily bars ascending by date, or None if the symbol is not in the dataset., Sorted union of dates across the given symbols (default: all)., symbols(), _table() (+6 more)
 
 ### Community 276 - "compute_final_score"
 Cohesion: 0.10
@@ -1670,12 +1683,12 @@ Cohesion: 0.05
 Nodes (24): check_schema(), _probe(), _probe_writable(), Startup schema assertion — fail LOUD when a risk rule's columns are missing.  WH, True if the table (and column, if given) is queryable., True if a row can actually be INSERTed into `table`.      A read probe cannot an, Probe every object a risk rule or archive depends on., SchemaReport (+16 more)
 
 ### Community 280 - "TeeLogger"
-Cohesion: 0.18
-Nodes (6): Delete execution_YYYY-MM-DD.log files older than KEEP_DAYS.          Uses the da, Buffer complete log lines. Never performs network I/O.          print() issues t, Mirrors stdout to a daily rotating log file without touching print() calls., Map a line to a retention/filter tier.          Order matters: the checks run mo, Atomically remove and return everything buffered., TeeLogger
+Cohesion: 0.12
+Nodes (13): flush_logs_to_supabase(), _purge_agent_logs(), Persistent log tee + Supabase log shipping/purge, extracted from execution_agent, Delete execution_YYYY-MM-DD.log files older than KEEP_DAYS.          Uses the da, Buffer complete log lines. Never performs network I/O.          print() issues t, Mirrors stdout to a daily rotating log file without touching print() calls., Map a line to a retention/filter tier.          Order matters: the checks run mo, Atomically remove and return everything buffered. (+5 more)
 
-### Community 281 - "compute_exit_shadows"
-Cohesion: 0.18
-Nodes (17): compute_exit_shadows(), _live_would_exit(), _q1_arm3(), _q2_trail5(), exit_shadow.py — side-effect-free shadow evaluation of candidate exit rules.  Re, Would the LIVE Prove-It rule fire this cycle? (rule-level, independent of     wh, Q1: Phase 2 arms at +3% instead of +2%. Identical to live in Phase 1 and     onc, Q2: a 5% give-back trail from the high-water mark, for proven positions.     Loo (+9 more)
+### Community 281 - "exit_rules.py"
+Cohesion: 0.08
+Nodes (35): _infer_exit_type(), _position_atr_pct(), prove_it_is_proven(), prove_it_trail_pct(), Exit decision logic: WHERE a position should exit, and WHETHER it may.  Extracte, # NOTE: those figures were measured with the +20% trigger. The move to +10% wide, The hard-stop price it is safe to actually PLACE right now.      A SELL stop res, The ATR percent both OCA legs are sized from, with its provenance.      Note thi (+27 more)
 
 ### Community 283 - "Backtesting"
 Cohesion: 0.14
@@ -1690,8 +1703,8 @@ Cohesion: 0.25
 Nodes (7): 1. `ibkr_fills` had been empty since the day it was created, 2. Reported P&L was gross, and the dashboard already knew, Commission accounting, and the RLS policy gap that hid it, Consequences, Context, Decision, Files
 
 ### Community 286 - "trading_control.py"
-Cohesion: 0.07
-Nodes (41): automation_clear(), create_schema(), initialize(), operation(), Cross-process fence for mode changes, manual submissions and sell writes., require_authority(), setter, test_absent_store_fails_closed_and_first_heartbeat_defaults_off() (+33 more)
+Cohesion: 0.10
+Nodes (37): automation_clear(), create_schema(), initialize(), operation(), Cross-process fence for mode changes, manual submissions and sell writes., test_absent_store_fails_closed_and_first_heartbeat_defaults_off(), test_corrupt_permission_is_never_coerced_true(), test_locked_store_blocks_submission_and_toggle_without_claiming_success() (+29 more)
 
 ### Community 287 - "test_startup_crash_shipping.py"
 Cohesion: 0.13
@@ -1750,8 +1763,8 @@ Cohesion: 0.15
 Nodes (12): Audit performed alongside, Consequences, Context, Decision, See also, Telegram delivery health: make a dead alert channel observable, What this does NOT establish, Why a startup self-test cannot be fatal (+4 more)
 
 ### Community 302 - "test_research_diagnostics_integration.py"
-Cohesion: 0.13
-Nodes (15): main(), Start cloud diagnostics before importing a production service., emissions(), PermissionFailure, Exception, fixture, parametrize, Research outages remain visible without their private database or a broker. (+7 more)
+Cohesion: 0.17
+Nodes (10): emissions(), PermissionFailure, Exception, fixture, parametrize, Research outages remain visible without their private database or a broker., test_api_failure_keeps_code_and_log_reference_but_not_transport_text(), test_entrypoint_starts_logging_before_service_import_and_closes_on_crash() (+2 more)
 
 ### Community 303 - "Multi-account IBKR pricing: reqPnLSingle fallback + strict target-account scoping"
 Cohesion: 0.33
@@ -1774,16 +1787,16 @@ Cohesion: 0.32
 Nodes (7): _parse_env_template(), parametrize, Path, Guard: no real secret may live in a tracked file.  This test is the standing enf, test_env_template_secret_is_a_sentinel(), test_no_leaked_credential_literal_in_any_tracked_file(), _tracked_text_files()
 
 ### Community 308 - "intraday_reporting.py"
-Cohesion: 0.10
-Nodes (41): _attempt_notification(), build_report(), checkpoint_metrics(), cli(), CollectionAttention, safe_detail(), due_periods(), expected_market() (+33 more)
+Cohesion: 0.11
+Nodes (36): _attempt_notification(), build_report(), checkpoint_metrics(), deliver(), Persist each recipient/chunk independently; retry only missing receipts., safe_detail(), due_periods(), expected_market() (+28 more)
 
 ### Community 309 - "Weekly-backup ship step: trust the host key on connect, not via a separate scan"
 Cohesion: 0.22
 Nodes (8): Cause 1 — the latest run (2026-09-27): missing table, export step, Cause 2 — runs #2–#5 (2026-08-23 … 2026-09-13): the rsync ship step, Consequences, Decision, Problem, Weekly-backup ship step: trust the host key on connect, not via a separate scan, What would make this a real pin (not done here), Why this is not a security downgrade
 
 ### Community 310 - "force_buy.py"
-Cohesion: 0.14
-Nodes (17): config.py — single source of truth for cross-module trading parameters.  Every v, Reason-aware cooling-off (re-entry block) — single source for all buy paths.  Th, get_ibkr_price(), main(), _place_buy(), IB, force_buy.py — One-off manual buy trigger (bypasses 9:30 AM time gate).  Run thi, Place a marketable limit BUY order for a trigger.      Uses IBKR delayed ask + $ (+9 more)
+Cohesion: 0.16
+Nodes (15): config.py — single source of truth for cross-module trading parameters.  Every v, get_ibkr_price(), _place_buy(), IB, force_buy.py — One-off manual buy trigger (bypasses 9:30 AM time gate).  Run thi, Place a marketable limit BUY order for a trigger.      Uses IBKR delayed ask + $, Fetch price via IBKR delayed market data (same as execution_agent buy path)., _notify() (+7 more)
 
 ### Community 312 - "CAH"
 Cohesion: 0.50
@@ -1803,7 +1816,7 @@ Nodes (6): Consequences, Context, Decision, Migrations must be re-runnable, Rela
 
 ### Community 318 - "Recorder"
 Cohesion: 0.12
-Nodes (12): Producer-safe state only: never acquire a logging handler or do I/O., Worker-only, coalesced reporting; no producer/queue lock is held., Called under the short sequence lock, never during disk/network I/O., Account for every accepted event, including when the disk is unusable., Enrich durable seeds from every run, atomically marking each result., Recorder, fixture, recorder() (+4 more)
+Nodes (16): emit(), observe_portfolio(), Seed from a live DB read, never a later worker read of mutable holdings., Producer-safe state only: never acquire a logging handler or do I/O., Worker-only, coalesced reporting; no producer/queue lock is held., Called under the short sequence lock, never during disk/network I/O., Account for every accepted event, including when the disk is unusable., Enrich durable seeds from every run, atomically marking each result. (+8 more)
 
 ### Community 321 - "The replay truncated at the real exit, so "hold longer" was unmeasurable; power hold is unreachable because the ladder sells first"
 Cohesion: 0.20
@@ -1842,16 +1855,16 @@ Cohesion: 0.18
 Nodes (10): A deployment hazard this exposed, and the guard added for it, Consequences, Context, Decision, Deliberately NOT extended to proven-but-unarmed positions, Follow-ups, Measurement, Phase 1 rests on a STATIC stop, not a ratcheting trailing order (+2 more)
 
 ### Community 332 - "CostModel"
-Cohesion: 0.12
-Nodes (15): Pins the commission + slippage model (trade_costs.py, backtest-fidelity item #3), test_commission_hits_min_floor_on_small_orders(), test_commission_uses_per_share_when_above_min(), test_commission_zero_shares_is_free(), test_costs_reduce_net_but_not_exit_reasons(), test_slippage_is_adverse_on_both_sides(), test_zero_cost_model_is_a_noop(), build_cost_model() (+7 more)
+Cohesion: 0.11
+Nodes (14): ReplayConfig, Pins the commission + slippage model (trade_costs.py, backtest-fidelity item #3), test_commission_hits_min_floor_on_small_orders(), test_commission_uses_per_share_when_above_min(), test_commission_zero_shares_is_free(), test_costs_reduce_net_but_not_exit_reasons(), test_slippage_is_adverse_on_both_sides(), test_zero_cost_model_is_a_noop() (+6 more)
 
 ### Community 333 - "_trig"
 Cohesion: 0.22
 Nodes (3): TestEligibility, TestPriceGates, _trig()
 
-### Community 334 - "apply_calibration_artifact.py"
-Cohesion: 0.27
-Nodes (12): apply_artifact(), git(), main(), digest(), main(), NoRedirect, probe_candidates(), probe_current_execution() (+4 more)
+### Community 334 - "test_exit_rule_replay.py"
+Cohesion: 0.29
+Nodes (18): bar(), parametrize, Offline regression guards for the legacy historical exit experiments., scale_config(), test_armed_full_exit_prevents_later_scale(), test_armed_gap_after_first_bar_fills_at_open(), test_breakeven_floor_only_applies_after_scale_bar(), test_disabled_scale_does_not_tighten_floor() (+10 more)
 
 ### Community 335 - "Cap every position at one equal-weight share of equity"
 Cohesion: 0.25
@@ -1877,9 +1890,9 @@ Nodes (4): Record a failed delivery and leave a greppable marker on stderr.     
 Cohesion: 0.50
 Nodes (4): notifier(), fixture, Returns a configured TelegramNotifier for testing., unconfigured()
 
-### Community 341 - "two_session_raw_records"
-Cohesion: 0.24
-Nodes (7): fixture, records(), test_complete_regular_sessions_survive_overnight_gateway_restart_and_quote_gap(), test_off_hours_does_not_exempt_manual_or_external_financial_activity(), test_regular_session_gateway_gap_still_rejects(), test_unclassified_off_hours_capture_gap_is_not_silently_discarded(), two_session_raw_records()
+### Community 341 - "TestAtrAutoUpperLeg"
+Cohesion: 0.12
+Nodes (6): The upper leg must stay reachable however far underwater the position is.      B, The whole point: a deep loser gets the same target as a winner., On DELL, breakeven needed +5.85%; ATR_AUTO needs 3.8%., A bare `INSERT INTO exit_requests (ticker) VALUES (...)` path., Optimistic leg must be looser than the protective one, at any ATR., TestAtrAutoUpperLeg
 
 ### Community 342 - "_held"
 Cohesion: 0.21
@@ -1902,8 +1915,8 @@ Cohesion: 0.10
 Nodes (33): basetrail_configs(), clean_qualifying_rate(), cliff_configs(), _env(), eod_configs(), _fold_cluster(), grid_configs(), load_trades() (+25 more)
 
 ### Community 347 - "at"
-Cohesion: 0.14
-Nodes (24): at(), healthy(), MemoryStore, test_actual_frozen_shadow_evaluation_can_be_archived_and_displayed(), test_bad_recipient_cannot_starve_nine_due_periods_or_new_daily_reports(), test_calibration_is_supervised_even_outside_market_hours(), test_chunk_retry_preserves_successful_chunk_receipts(), test_daily_catchup_delivery_stays_frozen_and_no_duplicates() (+16 more)
+Cohesion: 0.12
+Nodes (29): at(), FakeIssues, healthy(), parametrize, test_bad_recipient_cannot_starve_nine_due_periods_or_new_daily_reports(), test_calibration_is_supervised_even_outside_market_hours(), test_compatibility_modes_supervise_workers_and_require_evidence_for_recovery(), test_daily_catchup_delivery_stays_frozen_and_no_duplicates() (+21 more)
 
 ### Community 348 - "test_render_env.py"
 Cohesion: 0.11
@@ -1919,7 +1932,7 @@ Nodes (6): Consequences, Context, Decision, Ship the full agent log, not just th
 
 ### Community 351 - "test_intraday_observer.py"
 Cohesion: 0.07
-Nodes (38): Return nonzero on failed diagnostics or exhausted reconnects; retain spool., run(), arguments(), connected(), Event, FakeIB, forbidden(), parametrize (+30 more)
+Nodes (43): Return nonzero on failed diagnostics or exhausted reconnects; retain spool., run(), select_account(), arguments(), connected(), Event, FakeIB, forbidden() (+35 more)
 
 ### Community 352 - "2026-09-27 — Secrets resolved from Bitwarden at deploy time (`@bws` sentinel)"
 Cohesion: 0.33
@@ -1962,8 +1975,8 @@ Cohesion: 0.13
 Nodes (14): 1. Blindly holding 20 days loses money, 2. On the trades actually bought, the gain is two tanker stocks, 3. The drawdown-conditional ladder — tested, and rejected, Consequences, Context, Decision, Entry quality and the missing right tail — an open question, measured not answered, The hypothesis that was wrong (+6 more)
 
 ### Community 362 - "test_exit_shadow_store.py"
-Cohesion: 0.12
-Nodes (19): Return success without allowing research persistence to interrupt exits., write_observation(), isolated_writer(), fixture, parametrize, Private observation writes cannot borrow broker/trading authority., test_client_initialization_failure_is_safe_and_retried(), test_diagnostic_failure_does_not_escape() (+11 more)
+Cohesion: 0.16
+Nodes (16): get_client(), Private research-only persistence; never borrows the live trading client., Use the independent diagnostic sink and a redacted console fallback., Return success without allowing research persistence to interrupt exits., report_failure(), write_observation(), isolated_writer(), fixture (+8 more)
 
 ### Community 363 - "agent_logs was unwritable for a day, and the guard said it was fine"
 Cohesion: 0.33
@@ -1974,8 +1987,8 @@ Cohesion: 0.07
 Nodes (60): campaign(), checks(), frames(), MemoryReader, parametrize, Offline checks for the manual read-only calibration evidence report., report(), result() (+52 more)
 
 ### Community 365 - "shadow_inputs.py"
-Cohesion: 0.10
-Nodes (29): calculate_ema(), calculate_sma(), compute_momentum_health_score(), compute_rsi(), detect_candlestick_reversals(), Price-series indicators and the Momentum Health Score.  Extracted verbatim from, Live Momentum Health Score Mₜ (0–100) for a held position.      Returns (score,, Compute Simple Moving Average. (+21 more)
+Cohesion: 0.09
+Nodes (34): calculate_ema(), calculate_sma(), compute_momentum_health_score(), compute_rsi(), detect_candlestick_reversals(), Price-series indicators and the Momentum Health Score.  Extracted verbatim from, Live Momentum Health Score Mₜ (0–100) for a held position.      Returns (score,, Compute Simple Moving Average. (+26 more)
 
 ### Community 366 - "Slot opportunity cost: pricing "let winners run" against the entries a longer hold blocks"
 Cohesion: 0.25
@@ -1998,28 +2011,28 @@ Cohesion: 0.22
 Nodes (8): 1. Master lifecycle — entry to exit, 2. The exit ladder — evaluated in THIS order, every 15 minutes, 3. Why sells rest on the broker, not in Python — the arm/OCA sequence, Related pages, Shipped thresholds at a glance, The four scenarios, in one line each, Trade lifecycle — how winners and losers are treated, What a closed trade records
 
 ### Community 371 - "manual_orders.py"
-Cohesion: 0.08
-Nodes (58): cancel_confirmed_sells(), Complete, account-scoped broker inventory for safety decisions., Cancel this client's sells and require terminal acknowledgements., Authorize one sell or a staged OCA pair against fresh broker inventory., submit_sell_orders(), Lazy, entrypoint-safe handle to the ``execution_agent`` module.  The modular spl, broker_snapshot(), executable_quote() (+50 more)
+Cohesion: 0.10
+Nodes (48): account(), broker_snapshot(), executable_quote(), held_reservations(), make_plan(), market_open(), number(), Execution-agent-only adapter for explicitly confirmed, cash-funded limit buys. (+40 more)
 
 ### Community 372 - "restart_and_health_check.py"
 Cohesion: 0.36
 Nodes (7): main(), now_et_str(), restart_and_health_check.py — 6:00 AM IB Gateway Health Check & Telegram Notifie, Send HTML Telegram message to all configured chat IDs., Connects to IB Gateway, verifies account U12941651, and checks own cash.     Ret, send_telegram(), verify_health()
 
-### Community 373 - "Reconcile `buy_price` against IBKR `averageCost`, and sum the dashboard headline from the rows"
-Cohesion: 0.12
-Nodes (13): Alternatives considered, Consequences, Context, Decision, Reconcile `buy_price` against IBKR `averageCost`, and sum the dashboard headline from the rows, Consequences, Context, Dashboard permission for real entries, with continuous protection and research (+5 more)
+### Community 373 - "2026-10-01_dashboard-live-entry-control.md"
+Cohesion: 0.29
+Nodes (4): Consequences, Context, Dashboard permission for real entries, with continuous protection and research, Decision
 
 ### Community 374 - "execution_agent.py"
-Cohesion: 0.03
-Nodes (98): flush_logs_quietly(), flush_logs_to_supabase(), _purge_agent_logs(), Persistent log tee + Supabase log shipping/purge, extracted from execution_agent, Report a log-shipping problem without going through TeeLogger.      Goes to the, Enforce retention. Runs at most hourly; caller holds the shipping guard.      Th, Ship buffered log lines to Supabase. Returns rows written.      Called at the en, flush_logs_to_supabase() that also swallows client-construction errors.      Eve (+90 more)
+Cohesion: 0.08
+Nodes (44): main(), _compute_ibkr_price_map(), fetch_historical_closes_with_dates(), get_available_cash(), get_ibkr_account(), get_live_price(), get_margin_loan(), get_net_liquidation() (+36 more)
 
 ### Community 375 - "run_market_open_buys"
 Cohesion: 0.13
 Nodes (27): IB, Checks for daily breakout triggers and executes buy orders at market open., run_market_open_buys(), candidate_score_of(), config_from_module(), Decision, DecisionConfig, evaluate_capacity() (+19 more)
 
-### Community 376 - "research_client"
-Cohesion: 0.15
-Nodes (24): get_client(), Private research-only persistence; never borrows the live trading client., analyse(), _b(), fetch_rows(), main(), backend(), Explicit research-only endpoint selection; live trading keeps its own client. (+16 more)
+### Community 376 - "research_storage.py"
+Cohesion: 0.18
+Nodes (20): analyse(), _b(), fetch_rows(), main(), backend(), Explicit research-only endpoint selection; live trading keeps its own client., Supabase prefixes PostgREST; the self-hosted API serves it at its root., _required() (+12 more)
 
 ### Community 377 - "Split execution_agent.py orchestrators into focused modules"
 Cohesion: 0.20
@@ -2038,44 +2051,44 @@ Cohesion: 0.25
 Nodes (7): A leave-one-out jackknife makes "carried by one trade?" arithmetic, not a judgement call, Consequence, Context, Decision, Evidence — first run, 67 closed trades, Scope and non-goals, Why leave-one-out is closed-form here
 
 ### Community 382 - "test_research_routing.py"
-Cohesion: 0.15
-Nodes (13): local(), fixture, parametrize, Exercise real HTTP client construction without a cloud or local database., source_client(), test_capture_splits_live_discovery_from_research_uploads(), test_cloud_bootstrap_skips_all_credentials_and_http_in_local_mode(), test_direct_health_http_preserves_live_trigger_source() (+5 more)
+Cohesion: 0.14
+Nodes (16): cli(), main(), next_sweep(), Match the legacy UTC cron: five minutes weekday 13–20h, fifteen otherwise., serve(), local(), fixture, parametrize (+8 more)
 
 ### Community 394 - "test_decision_core.py"
 Cohesion: 0.13
-Nodes (4): test_decision_core.py — unit tests for the PURE entry-decision module.  These ex, TestCapacityCash, TestMarketGates, TestRanking
+Nodes (4): test_decision_core.py — unit tests for the PURE entry-decision module.  These ex, TestCapacityCash, TestRanking, TestSizing
 
 ### Community 397 - "intraday_capture.py"
-Cohesion: 0.11
-Nodes (29): broker_snapshot(), capture_phase(), collector_config(), effective_config(), emit(), _fields(), observe_portfolio(), _plain() (+21 more)
+Cohesion: 0.16
+Nodes (16): broker_snapshot(), collector_config(), effective_config(), _fields(), _plain(), Optional observation-only recorder. Broker objects never leave their thread.  Th, Read only IB's existing caches. Their market marks have no freshness proof., Observation settings only; no execution-agent import or live rule claims. (+8 more)
 
 ### Community 399 - "fail"
 Cohesion: 1.00
 Nodes (3): fail(), log(), render_env.sh script
 
-### Community 400 - "Telegram"
-Cohesion: 0.17
-Nodes (19): Telegram, check_source(), HealthError, main(), notify_failure(), RuntimeError, Read-only live-source health check; alerts never depend on database writes., Fixed diagnostic categories only; never include private transport details. (+11 more)
+### Community 400 - "check_supabase_health.py"
+Cohesion: 0.11
+Nodes (27): check_source(), HealthError, main(), notify_failure(), RuntimeError, Read-only live-source health check; alerts never depend on database writes., Fixed diagnostic categories only; never include private transport details., Attempt GitHub and each Telegram recipient independently, without a store. (+19 more)
 
 ### Community 401 - "test_intraday_capture.py"
-Cohesion: 0.07
-Nodes (30): now(), _durable_seed(), _history_client(), parametrize, quote_response(), test_batch_entitlement_fallback_covers_45_symbols_and_records_provenance(), test_batch_quote_requests_are_at_most_100_symbols(), test_cached_broker_snapshot_is_account_scoped_and_plain() (+22 more)
+Cohesion: 0.08
+Nodes (28): now(), _durable_seed(), _history_client(), parametrize, quote_response(), test_batch_entitlement_fallback_covers_45_symbols_and_records_provenance(), test_batch_quote_requests_are_at_most_100_symbols(), test_failed_history_read_retains_seed_for_next_process() (+20 more)
 
 ### Community 402 - "initialize"
 Cohesion: 0.08
-Nodes (56): advance(), checkpoint(), _digest(), _engine(), engine_fingerprint(), export_shadow_dataset(), initialize(), _json() (+48 more)
+Nodes (58): export_shadow_dataset(), Explicit shadow export; ordinary observer samples never enter schema2., advance(), checkpoint(), _digest(), _engine(), engine_fingerprint(), export_shadow_dataset() (+50 more)
 
 ### Community 403 - "2026-09-28 — Bitwarden `secret list` is scoped to one project (fail-closed)"
 Cohesion: 0.40
 Nodes (4): 2026-09-28 — Bitwarden `secret list` is scoped to one project (fail-closed), Consequences, Context, Decision
 
 ### Community 404 - "make_ib_mock"
-Cohesion: 0.06
-Nodes (41): confirmed_stock_positions(), Request a completed position snapshot, retaining zero and short quantities., make_ib_mock(), Creates a mock IB instance whose portfolio() always returns the given symbols., position(), parametrize, test_completed_snapshot_retains_shorts_and_filters_other_accounts(), test_disconnect_during_request_does_not_authorize_orders() (+33 more)
+Cohesion: 0.08
+Nodes (26): confirmed_stock_positions(), Request a completed position snapshot, retaining zero and short quantities., make_ib_mock(), Creates a mock IB instance whose portfolio() always returns the given symbols., position(), test_completed_snapshot_retains_shorts_and_filters_other_accounts(), test_disconnect_during_request_does_not_authorize_orders(), test_disconnected_snapshot_is_not_empty_account() (+18 more)
 
 ### Community 405 - "test_intraday_reporting.py"
-Cohesion: 0.10
-Nodes (23): frozen_artifact(), offline_calendar(), output_events(), fixture, Offline contract tests: no HTTP, brokerage, production data or notifications., sealed_checkpoint(), test_actual_engine_outputs_produce_report_metrics_not_placeholder_rejection(), test_completed_positions_do_not_count_partial_sales_and_metrics_have_scopes() (+15 more)
+Cohesion: 0.11
+Nodes (20): offline_calendar(), output_events(), fixture, Offline contract tests: no HTTP, brokerage, production data or notifications., sealed_checkpoint(), test_actual_engine_outputs_produce_report_metrics_not_placeholder_rejection(), test_completed_positions_do_not_count_partial_sales_and_metrics_have_scopes(), test_daily_waits_thirty_minutes_after_early_close() (+12 more)
 
 ### Community 406 - "test_web_image_completeness.py"
 Cohesion: 0.24
@@ -2086,8 +2099,8 @@ Cohesion: 0.10
 Nodes (6): MemoryQuery, MemoryStore, fixture, Real recorder + live hooks -> replay adapter/core -> persisted backend result., recorded_day(), test_real_recorder_live_hooks_to_saved_backend_result()
 
 ### Community 408 - "live_rule_replay.py"
-Cohesion: 0.09
-Nodes (38): _nyse_holidays(), date, Count NYSE trading days in the half-open interval [start, end).      Weekends an, Return the set of NYSE market holidays for a given year.      Computed algorithm, trading_days_between(), _blocked_buy_reason(), _boolean(), _config() (+30 more)
+Cohesion: 0.22
+Nodes (26): _blocked_buy_reason(), _boolean(), _config(), _date(), exit_config_snapshot(), _integer(), _keys(), _number() (+18 more)
 
 ### Community 409 - "fake_runner"
 Cohesion: 0.16
@@ -2107,23 +2120,23 @@ Nodes (24): assert_digest(), csv_bytes(), parametrize, Offline Treasury referenc
 
 ### Community 414 - "compute_rs_score"
 Cohesion: 0.08
-Nodes (19): assign_rs_percentiles(), compute_rs_excess(), compute_rs_score(), scoring.py — Pure scoring functions for the 5-component final_score system.  No, Raw 12-week excess return vs SPY, in percent, UNCLIPPED.      This is the quanti, Annotate each trigger dict in-place with `rs_percentile`.      Ranks on `rs_exce, Relative Strength score (0-100) vs S&P 500 over the last 12 weeks.      Excess r, tests/test_rs_percentile.py  Covers the shadow relative-strength ranking added 2 (+11 more)
+Nodes (21): assign_rs_percentiles(), compute_rs_excess(), compute_rs_score(), scoring.py — Pure scoring functions for the 5-component final_score system.  No, Raw 12-week excess return vs SPY, in percent, UNCLIPPED.      This is the quanti, Annotate each trigger dict in-place with `rs_percentile`.      Ranks on `rs_exce, Relative Strength score (0-100) vs S&P 500 over the last 12 weeks.      Excess r, check_pre_breakout_coil() (+13 more)
 
 ### Community 415 - "Exit decisions extracted into a pure `exit_core` shared by live and backtest"
 Cohesion: 0.29
 Nodes (6): Consequences, Context, Decision, Evidence (what replaces byte-identity), Exit decisions extracted into a pure `exit_core` shared by live and backtest, Why the live monitor is not rewired in this patch
 
 ### Community 418 - "test_strategy_backtest.py"
-Cohesion: 0.30
-Nodes (13): _bar(), cfg(), _pos(), fixture, Tests for research/strategy_backtest.py — the daily-bar strategy backtest whose, Teeth: widen the band to 20% and the day-0 exit must vanish., test_benign_up_day_holds_and_latches_proven(), test_gap_through_open_fills_at_open_not_level() (+5 more)
+Cohesion: 0.27
+Nodes (14): _bar(), cfg(), _pos(), fixture, Tests for research/strategy_backtest.py — the daily-bar strategy backtest whose, Teeth: widen the band to 20% and the day-0 exit must vanish., test_benign_up_day_holds_and_latches_proven(), test_gap_through_open_fills_at_open_not_level() (+6 more)
 
 ### Community 419 - "Backtester exit parity: a research backtest that calls the live exit engine"
 Cohesion: 0.25
 Nodes (7): Alternatives considered, Backtester exit parity: a research backtest that calls the live exit engine, Consequences, Context, Decision, Fidelity — what this is and is not, The container obstacle, and why this is a *research* tool
 
 ### Community 420 - "intraday_replay.py"
-Cohesion: 0.21
-Nodes (18): _build_dataset(), CaptureError, _coverage(), export_shadow_dataset(), _initial_positions(), _normalize_raw_stream(), _off_hours_technical_warning(), ValueError (+10 more)
+Cohesion: 0.25
+Nodes (16): _build_dataset(), CaptureError, _coverage(), _initial_positions(), _normalize_raw_stream(), _off_hours_technical_warning(), ValueError, Pure recorded-capture conversion and research comparison; no network or writes. (+8 more)
 
 ### Community 421 - "Option A: the dashboard backtester exits with the LIVE engine"
 Cohesion: 0.25
@@ -2135,7 +2148,7 @@ Nodes (7): DataFrame, _range_bound_frame(), backend/backtester.py (the dashboard
 
 ### Community 423 - "test_intraday_replay.py"
 Cohesion: 0.06
-Nodes (53): Compare identical recorded starting books; no approval or live mutation., run_comparison(), first(), parametrize, Synthetic captured inputs: actual-start semantics without network or live writes, The recorder's real nested snapshot/list quotes/phase marker wire format., raw_hook_records(), test_actual_later_bot_fills_are_audit_only_and_manual_or_rotation_blocks() (+45 more)
+Nodes (60): Compare identical recorded starting books; no approval or live mutation., run_comparison(), first(), fixture, parametrize, Synthetic captured inputs: actual-start semantics without network or live writes, The recorder's real nested snapshot/list quotes/phase marker wire format., raw_hook_records() (+52 more)
 
 ### Community 424 - "test_intraday_service.py"
 Cohesion: 0.10
@@ -2149,21 +2162,21 @@ Nodes (5): Alternatives considered, Consequences, Context, Decision, Statistical
 Cohesion: 0.19
 Nodes (13): _correct_split(), fetch_5min(), fetch_entry_atr_pct(), _fmp_get(), hydrate(), date, Answer the reachability question directly, before any dollar figure.      POWER_, GET with backoff on FMP rate limits.      The run-on window roughly doubles the (+5 more)
 
-### Community 428 - "entry_bt.py"
-Cohesion: 0.17
-Nodes (18): build_f(), find_breakouts_f(), Entry-selection backtest.  ADR 2026-08-04 finding #4: within a given universe, t, Breakout signals under a configurable entry filter., main(), Does an INTRADAY POKE above entry deserve to disarm the Thesis Stop?  THE QUESTI, armed_fill(), atr_pct_series() (+10 more)
+### Community 428 - "thesis_bt.py"
+Cohesion: 0.18
+Nodes (19): dyn_trail(), main(), Does an INTRADAY POKE above entry deserve to disarm the Thesis Stop?  THE QUESTI, armed_fill(), atr_pct_series(), load(), Thesis stop + cooling-off backtest.  The thesis stop asks a different question f, Wilder ATR as % of close, aligned to bar index. (+11 more)
 
 ### Community 429 - "session_bounds"
-Cohesion: 0.17
-Nodes (26): adjacent_session(), assess_campaigns(), assess_report(), assess_settings(), assess_shadow(), assess_worker(), assess_workflow(), check() (+18 more)
+Cohesion: 0.18
+Nodes (25): adjacent_session(), assess_campaigns(), assess_report(), assess_settings(), assess_shadow(), assess_worker(), assess_workflow(), check() (+17 more)
 
 ### Community 430 - "Share the Bitwarden bootstrap token; resolve the project by name"
 Cohesion: 0.33
 Nodes (5): Alternatives considered, Consequences, Context, Decision, Share the Bitwarden bootstrap token; resolve the project by name
 
-### Community 431 - "render_env.py"
-Cohesion: 0.33
-Nodes (8): build_secret_map(), main(), Map a Bitwarden project name to its id, or raise LookupError.      The bootstrap, Index secrets by key, scoped to a project and refusing ambiguous keys.      rend, Return the rendered .env text, or raise KeyError listing unmet sentinels., render(), resolve_project_id(), _resolve_project_mode()
+### Community 431 - "_Replay"
+Cohesion: 0.36
+Nodes (3): One shared transition, used by both batch replay and the shadow worker., Replay one immutable input, optionally with exactly one entry-veto ablation., _Replay
 
 ### Community 432 - "proveit_configs"
 Cohesion: 0.33
@@ -2179,15 +2192,15 @@ Nodes (4): query_context(), Extract only an exact known research table from quer
 
 ### Community 437 - "test_calibration_deployment.py"
 Cohesion: 0.08
-Nodes (23): candidate_probe(), fixture, parametrize, Offline approval deployment tests: no broker, production, or Git remote calls., refresh(), reviewed(), signed(), test_approved_arm_candidate_patch_applies_and_verifies_exact_live_snapshot() (+15 more)
+Nodes (22): candidate_probe(), fixture, parametrize, Offline approval deployment tests: no broker, production, or Git remote calls., refresh(), reviewed(), signed(), test_approved_arm_candidate_patch_applies_and_verifies_exact_live_snapshot() (+14 more)
 
 ### Community 438 - "Broker-confirmed sell safety after the SHIP incident"
 Cohesion: 0.40
 Nodes (4): Broker-confirmed sell safety after the SHIP incident, Consequences and operational limits, Decision, Evidence and limits
 
 ### Community 439 - "technical_screener.py"
-Cohesion: 0.13
-Nodes (19): increment_retention(), est_days_to_lock(), Trading days to reach the +5% profit lock at the average ATR pace.      Returns, check_technical_breakout(), _compute_failure_penalty(), fetch_spy_return_12w(), fetch_with_retry_sync(), get_supabase_client() (+11 more)
+Cohesion: 0.16
+Nodes (16): increment_retention(), check_technical_breakout(), _compute_failure_penalty(), compute_quality_score(), fetch_spy_return_12w(), fetch_with_retry_sync(), get_supabase_client(), get_watchlist_from_supabase() (+8 more)
 
 ### Community 440 - "BacktesterView.jsx"
 Cohesion: 0.47
@@ -2202,8 +2215,8 @@ Cohesion: 0.40
 Nodes (4): portfolio_positions, trigger_decisions, trigger_history, watchlist_history
 
 ### Community 486 - "ReadOnlyBroker"
-Cohesion: 0.22
-Nodes (7): _deny_write(), ObservationError, RuntimeError, Only completed reads, event pumping, and connection lifecycle are exposed., ReadOnlyBroker, select_account(), test_explicit_account_allowed()
+Cohesion: 0.25
+Nodes (4): ObservationError, RuntimeError, Only completed reads, event pumping, and connection lifecycle are exposed., ReadOnlyBroker
 
 ### Community 490 - "Recorded intraday research"
 Cohesion: 0.12
@@ -2231,15 +2244,15 @@ Nodes (34): deployment(), local_configuration(), fixture, parametrize, Offline d
 
 ### Community 497 - "test_auto_calibration.py"
 Cohesion: 0.09
-Nodes (37): modeled_result(), policy(), fixture, parametrize, Pure automatic research: bounded inputs, honest risk gates, real replay artifact, test_actual_frozen_chronological_shadow_evaluation_preserves_inputs(), test_automatic_logic_fingerprint_invalidates_old_campaigns(), test_baseline_and_no_actual_settings_change_never_qualify() (+29 more)
+Nodes (36): modeled_result(), policy(), fixture, parametrize, Pure automatic research: bounded inputs, honest risk gates, real replay artifact, test_actual_frozen_chronological_shadow_evaluation_preserves_inputs(), test_automatic_logic_fingerprint_invalidates_old_campaigns(), test_baseline_and_no_actual_settings_change_never_qualify() (+28 more)
 
 ### Community 498 - "realizedPeriods.js"
 Cohesion: 0.22
 Nodes (10): failures, trade(), addDays(), addMonths(), periodBounds(), realizedByPeriod(), sellTime(), startOfDay() (+2 more)
 
 ### Community 499 - "exception_details"
-Cohesion: 0.15
-Nodes (14): Use the independent diagnostic sink and a redacted console fallback., report_failure(), credential_state(), exception_details(), _key_state(), Inspect a bounded cause/context chain, including ``raise ... from None``., parametrize, test_categories_use_type_not_message() (+6 more)
+Cohesion: 0.22
+Nodes (10): exception_details(), Inspect a bounded cause/context chain, including ``raise ... from None``., test_reporting_retains_http_and_database_code_without_body(), parametrize, test_categories_use_type_not_message(), test_exception_chain_prefers_explicit_cause_and_is_bounded(), test_startup_account_and_fmp_presence_only(), test_structured_codes_never_error_text() (+2 more)
 
 ### Community 500 - "._run_at"
 Cohesion: 0.33
@@ -2295,15 +2308,15 @@ Nodes (5): Query, test_actual_recorder_snapshot_function_roundtrips_into_replay(
 
 ### Community 516 - "ReportingError"
 Cohesion: 0.11
-Nodes (25): BaseException, A candidate-level rejection handler must not swallow the worker deadline., RuntimeBudgetExceeded, deliver(), fallback_alert(), identity(), Issues, operational_issue_body() (+17 more)
+Nodes (24): BaseException, A candidate-level rejection handler must not swallow the worker deadline., RuntimeBudgetExceeded, CollectionAttention, fallback_alert(), identity(), Issues, operational_issue_body() (+16 more)
 
 ### Community 517 - "test_shadow_activity.py"
 Cohesion: 0.09
 Nodes (16): cloud(), fixture, parametrize, Recorded shadow activity is bounded, immutable and independent of replay., seal(), test_checkpoint_seal_and_exact_provenance(), test_cursors_are_strict_positive_non_boolean_integers(), test_empty_page_with_expected_published_rows_is_an_error() (+8 more)
 
 ### Community 518 - "CalibrationStore"
-Cohesion: 0.17
-Nodes (10): artifact_digest(), CalibrationStore, RuntimeError, ValueError, Private durable research inbox. Every state change and audit event commits toget, _revision(), StoreUnavailable, _text() (+2 more)
+Cohesion: 0.15
+Nodes (11): CalibrationStore, RuntimeError, ValueError, Private durable research inbox. Every state change and audit event commits toget, _revision(), StoreUnavailable, _text(), ValidationError (+3 more)
 
 ### Community 519 - "TradingControl.jsx"
 Cohesion: 0.39
@@ -2314,8 +2327,8 @@ Cohesion: 0.15
 Nodes (29): _action(), ActionInput, _approved_snapshot(), authenticate(), _call(), _configured_token(), daily_health(), deployment() (+21 more)
 
 ### Community 521 - "calibration_deployment.py"
-Cohesion: 0.17
-Nodes (27): _deployment_validation(), _approved(), build_deployment_artifact(), candidate_configuration(), canonical(), config_digest(), config_snapshot(), DeploymentError (+19 more)
+Cohesion: 0.11
+Nodes (40): _deployment_validation(), _approved(), build_deployment_artifact(), candidate_configuration(), canonical(), config_digest(), config_snapshot(), DeploymentError (+32 more)
 
 ### Community 522 - "2026-10-04 — Load watchdog credentials from Bitwarden on the hosted runner"
 Cohesion: 0.40
@@ -2347,7 +2360,7 @@ Nodes (5): EOD plateau rotation: at 3:45-4pm, if portfolio is full AND fresh bre
 
 ### Community 529 - "test_shadow_startup.py"
 Cohesion: 0.09
-Nodes (45): empty_legacy_run(), events(), expire(), parametrize, Recovery starts new research experiments; it never repairs a missing observation, test_automatic_create_rollback_keeps_request_and_failed_run(), test_automatic_request_cannot_opt_into_changed_strategy(), test_continuously_bad_initial_inputs_do_not_create_empty_runs() (+37 more)
+Nodes (45): test_runtime_budget_base_exception_aborts_instead_of_rejecting_one_trial(), empty_legacy_run(), events(), expire(), parametrize, Recovery starts new research experiments; it never repairs a missing observation, test_automatic_request_cannot_opt_into_changed_strategy(), test_continuously_bad_initial_inputs_do_not_create_empty_runs() (+37 more)
 
 ### Community 530 - "Commands"
 Cohesion: 0.15
@@ -2355,11 +2368,11 @@ Nodes (13): 1. Install the tools and prepare private storage, 2. Create the isol
 
 ### Community 531 - "calibration_worker.py"
 Cohesion: 0.10
-Nodes (26): analytics_fingerprint(), build_risk_report(), Diagnostic risk evidence, separate from frozen strategy selection and approval., Retry only cash-reference diagnostics over the exact saved replay outputs., Reproduce the exact selected pair; never search, alter a plan or infer a path., _reference(), _reference_window(), refresh_risk_reference() (+18 more)
+Nodes (27): analytics_fingerprint(), build_risk_report(), Diagnostic risk evidence, separate from frozen strategy selection and approval., Retry only cash-reference diagnostics over the exact saved replay outputs., Reproduce the exact selected pair; never search, alter a plan or infer a path., _reference(), _reference_window(), refresh_risk_reference() (+19 more)
 
-### Community 532 - ".test_hwm_date_not_updated_when_price_falls"
-Cohesion: 0.33
-Nodes (4): hwm_date (date of last intraday high) is the only HWM data Python tracks.     IB, New intraday high (price > buy_price) -> hwm_date written to Supabase., Price does not exceed buy_price (or last seen peak) -> no hwm_date update., TestHwmDateTracking
+### Community 532 - "_LedgerQuery"
+Cohesion: 0.17
+Nodes (3): _Ledger, _LedgerQuery, Only the query operations compute_cooled_map needs; no database or I/O.
 
 ### Community 533 - "test_datasource_unavailable.py"
 Cohesion: 0.15
@@ -2370,12 +2383,16 @@ Cohesion: 0.11
 Nodes (16): Context, Decision, Decision-only portfolio simulation and supervised research, Limits, Context and authorization, Decision, Evidence boundaries, Recover research collection without manufacturing continuous evidence (+8 more)
 
 ### Community 536 - "test_calibration_risk_refresh_store.py"
-Cohesion: 0.15
-Nodes (10): fixture, parametrize, Diagnostic retries have a separate, narrow transaction; frozen writes stay block, store(), test_missing_refresh_rpc_names_the_required_migration(), test_refresh_binds_old_and_replacement_hashes_without_touching_original(), test_refresh_maps_transaction_failures_without_exposing_database_details(), test_refresh_rejects_invalid_identifiers_before_rpc() (+2 more)
+Cohesion: 0.16
+Nodes (9): fixture, parametrize, Diagnostic retries have a separate, narrow transaction; frozen writes stay block, store(), test_missing_refresh_rpc_names_the_required_migration(), test_refresh_maps_transaction_failures_without_exposing_database_details(), test_refresh_rejects_invalid_identifiers_before_rpc(), test_refresh_rejects_invalid_revisions_before_rpc() (+1 more)
 
-### Community 538 - "ExitDecision"
-Cohesion: 0.50
-Nodes (3): ExitDecision, True when the verdict ends this position's processing for the cycle         (mir, The verdict for one position this cycle.      ``action`` selects the branch ``mo
+### Community 537 - "market_regime.py"
+Cohesion: 0.25
+Nodes (9): index_verdict(), Pure moving-average market gate; data acquisition belongs to callers., _fetch_market_closes(), _index_is_bullish(), is_market_bullish(), market_regime.py — CANSLIM 'M' (Market Direction) filter.  Extracted from execut, Sorted (date, close) daily history for `ticker`, oldest first.      Returns an e, Per-index verdict as ``(above_sma, slope_ok)``, or None if data is unusable. (+1 more)
+
+### Community 538 - "_run_monitor"
+Cohesion: 0.22
+Nodes (8): test_monitor_keeps_protective_order_logic_on_research_failure(), Both protective legs already in IBKR -> no self-healing.         Use price=buy_p, Even when price is below stop level, Python does NOT call execute_sell., Runs monitor_portfolio_intraday() with standard patches.     live_prices: dict o, A healthy position carries a TWO-leg protective bracket in IBKR: the base     tr, No open SELL orders -> place_protective_stops called for self-healing.         U, _run_monitor(), TestSelfHealingTrailingStop
 
 ### Community 540 - "Interactive self-calibration"
 Cohesion: 0.13
@@ -2384,6 +2401,10 @@ Nodes (15): Approval and deployment, Building on existing research, Compatibilit
 ### Community 542 - "test-calibration-dashboard.mjs"
 Cohesion: 0.04
 Nodes (51): abortController, app, approvedCampaign, baseline, { Benchmarks: RenderBenchmarks, Overview }, { CampaignCompletion, ResearchEvidence, ResearchTimeline, FollowupExperiment }, completionHtml, dailyCode (+43 more)
+
+### Community 544 - "Reason-aware cooling-off: loss exits block, profit exits don't"
+Cohesion: 0.22
+Nodes (9): Consequences, Conservative edges, Context, Decision, Evidence, Live re-entries, split by why the PRIOR sale happened (66 closed trades), Open questions, Portfolio backtest (`research/cooloff_bt.py`, 5 slots, 3.09 years) (+1 more)
 
 ### Community 546 - "DailyCalibrationHealth.jsx"
 Cohesion: 0.26
@@ -2394,16 +2415,16 @@ Cohesion: 0.18
 Nodes (9): 2026-09-27 — Exit-rule shadow logger (measure Q1 arm@+3% and Q2 5% give-back trail in production, without trading on them), Consequences, Context, Decision, The hard limit, stated honestly, Backup vault credentials and isolated private exit-shadow persistence, Context, Decision (+1 more)
 
 ### Community 548 - "test_portfolio_replay_chronology.py"
-Cohesion: 0.17
-Nodes (11): compute_cooled_map(), Return {ticker: reason} for every ticker currently blocked from re-entry.      `, _historical_inputs(), _LedgerClient, parametrize, Offline regressions for opening-only information and historical replay timing., test_historical_entries_do_not_recycle_later_exit_slots(), test_historical_entry_day_risk_is_not_skipped() (+3 more)
+Cohesion: 0.16
+Nodes (12): compute_cooled_map(), Reason-aware cooling-off (re-entry block) — single source for all buy paths.  Th, Return {ticker: reason} for every ticker currently blocked from re-entry.      `, _historical_inputs(), _LedgerClient, parametrize, Offline regressions for opening-only information and historical replay timing., test_historical_entries_do_not_recycle_later_exit_slots() (+4 more)
 
 ### Community 549 - "test_shadow_service.py"
 Cohesion: 0.15
 Nodes (5): cloud(), fixture, parametrize, Private shadow endpoints retain predecessor evidence and never mutate live state, test_export_refuses_incomplete_or_incompatible_evidence()
 
 ### Community 550 - "FakeTelegram"
-Cohesion: 0.24
-Nodes (13): BaseMemoryStore, FakeTelegram, test_db_missing_alert_does_not_require_database_write(), test_failed_recovery_lookup_never_announces_unverified_recovery(), test_issue_failure_still_attempts_telegram(), MemoryStore, Recovery notifications remain durable even when a run heals between sweeps., replacement() (+5 more)
+Cohesion: 0.22
+Nodes (14): BaseMemoryStore, FakeTelegram, test_db_outage_fallback_dedups_retries_and_recovers_without_db(), test_failed_recovery_lookup_never_announces_unverified_recovery(), test_fallback_keeps_private_details_in_telegram_not_public_issue(), test_issue_failure_still_attempts_telegram(), MemoryStore, Recovery notifications remain durable even when a run heals between sweeps. (+6 more)
 
 ### Community 551 - "Evidence-bound risk ratios for calibration"
 Cohesion: 0.40
@@ -2425,9 +2446,9 @@ Nodes (4): Consequences, Context, Decision, Unified, evidence-scoped calibration
 Cohesion: 0.29
 Nodes (7): Accounting and recovery, Allocation and confirmation, CALIBRATING → LIVE, Deploy before using the tab, LIVE → CALIBRATING, Operator purchases and position management, Two explicit position-management modes
 
-### Community 557 - "FakeIssues"
-Cohesion: 0.15
-Nodes (11): FakeIssues, parametrize, test_compatibility_modes_supervise_workers_and_require_evidence_for_recovery(), test_db_outage_fallback_dedups_retries_and_recovers_without_db(), test_expected_market_excludes_startup_weekend_holiday_and_early_close(), test_fallback_keeps_private_details_in_telegram_not_public_issue(), test_github_transport_never_publishes_private_report_body(), test_recovery_delivery_failure_does_not_block_due_reports_or_health_incidents() (+3 more)
+### Community 557 - "MemoryStore"
+Cohesion: 0.18
+Nodes (9): frozen_artifact(), MemoryStore, test_actual_frozen_shadow_evaluation_can_be_archived_and_displayed(), test_chunk_retry_preserves_successful_chunk_receipts(), test_reporting_store_forbids_live_writes(), test_retry_only_failed_recipient_and_chunk(), test_saved_frozen_calibration_is_archived_not_selected_or_rerun(), test_tampered_frozen_artifact_cannot_be_published() (+1 more)
 
 ### Community 559 - "_earnings_blackout_days_until"
 Cohesion: 0.38
@@ -2437,6 +2458,22 @@ Nodes (4): _earnings_blackout_days_until(), Trading days from `today` until the 
 Cohesion: 0.33
 Nodes (5): app, code, Component, html, source
 
+### Community 561 - "_RotationBroker"
+Cohesion: 0.28
+Nodes (3): setter, Scope a permission reservation to cancellation through ONE sell submission., _RotationBroker
+
+### Community 562 - "Price the lot from its own fills, and make cooling-off broker-aware"
+Cohesion: 0.25
+Nodes (8): Consequences, Context, Decision, Defect 1 — `averageCost` is not a lot cost basis after a round trip, Defect 2 — cooling-off could not see broker-side sells, Erratum — figures published in the 2026-09-09 drift-guard ADR, Open questions, Price the lot from its own fills, and make cooling-off broker-aware
+
+### Community 563 - "Cooling-off is return-neutral, not a profit rule — measured, kept at 3 days"
+Cohesion: 0.25
+Nodes (8): 1. Portfolio simulation (`research/cooloff_bt.py`, new), 2. Live re-entry P&L (Prove-It era, 66 closed trades), Consequences, Context, Cooling-off is return-neutral, not a profit rule — measured, kept at 3 days, Decision, Open questions (carried forward from 2026-09-15, still open), What was measured
+
+### Community 564 - "Centralise STOP_LOSS_PCT and COOLING_OFF_DAYS in config.py"
+Cohesion: 0.29
+Nodes (6): Alternatives considered, Centralise STOP_LOSS_PCT and COOLING_OFF_DAYS in config.py, Consequences, Context, Decision, Guard
+
 ### Community 565 - "trigger_audit.py"
 Cohesion: 0.27
 Nodes (10): trigger_audit.py  Point-in-time archive of breakout triggers and the buy/skip de, Record one buy/skip verdict against one trigger.      `decision` is BOUGHT or SK, Record the same verdict against many triggers.      Used when the portfolio is a, Chunked, idempotent, non-fatal upsert., Archive `daily_triggers` rows to the append-only `trigger_history`.      MUST be, record_decisions_bulk(), record_trigger_decision(), save_trigger_history() (+2 more)
@@ -2445,13 +2482,29 @@ Nodes (10): trigger_audit.py  Point-in-time archive of breakout triggers and the
 Cohesion: 0.25
 Nodes (8): Change Log, Follow-ups Raised by Recent Changes, Functional Requirements, How to use this tracker, Requirement Gaps (Current Bot vs Required Filter), Scheduled Reviews, Tech Debt Backlog, Tech Debt & Functional Requirements Tracker
 
+### Community 568 - "Reconcile `buy_price` against IBKR `averageCost`, and sum the dashboard headline from the rows"
+Cohesion: 0.40
+Nodes (5): Alternatives considered, Consequences, Context, Decision, Reconcile `buy_price` against IBKR `averageCost`, and sum the dashboard headline from the rows
+
 ### Community 569 - "Evidence-scoped daily calibration health check"
 Cohesion: 0.40
 Nodes (4): Consequences, Context, Decision, Evidence-scoped daily calibration health check
 
+### Community 570 - "Operator-confirmed purchases and reversible UI position management"
+Cohesion: 0.40
+Nodes (5): 2026-12-11 implementation addendum: completed-order evidence, Consequences, Context, Decision, Operator-confirmed purchases and reversible UI position management
+
+### Community 571 - "capture_phase"
+Cohesion: 0.50
+Nodes (5): capture_phase(), Markers include early returns; omitted downstream inputs stay unknown., test_disabled_phase_has_no_side_effects(), test_phase_early_return_does_not_claim_unevaluated_inputs(), cycle()
+
 ### Community 572 - "CalibrationRiskMetrics.jsx"
 Cohesion: 0.38
 Nodes (6): CalibrationRiskMetrics(), Measurement(), muted, rows, valueText(), riskMetricsView()
+
+### Community 574 - "main"
+Cohesion: 0.40
+Nodes (4): main(), Start cloud diagnostics before importing a production service., test_entrypoint_records_nonzero_exit_without_changing_it(), test_web_import_is_inside_startup_diagnostic_boundary()
 
 ### Community 577 - "Automatic research with operator-approved strategy deployment"
 Cohesion: 0.50
@@ -2465,9 +2518,9 @@ Nodes (4): Consequences, Context, Decision, Move research out of Supabase onto t
 Cohesion: 0.50
 Nodes (4): Consequences and limits, Context, Daily independent Supabase source-health monitoring, Decision
 
-### Community 580 - "Record intraday evidence and compare strategies from the actual account"
-Cohesion: 0.17
-Nodes (10): Context, Decision, Fidelity boundaries, Record intraday evidence and compare strategies from the actual account, Retention and interpretation, Context, Decision, Interpretation and historical errata (+2 more)
+### Community 580 - "2026-10-04_trading-only-backup-scope.md"
+Cohesion: 0.08
+Nodes (20): Consequences, Context, Decision, Lifecycle-notification audit (same change), Once-daily "unfilled slots" operator summary, Once-per-day, restart-safe dedup, Context, Decision (+12 more)
 
 ### Community 582 - "AMTM"
 Cohesion: 0.50
@@ -2486,9 +2539,9 @@ Cohesion: 0.50
 Nodes (4): end, rows, start, EA
 
 ## Knowledge Gaps
-- **1587 isolated node(s):** `bar_interval`, `bytes`, `dataset`, `date_max`, `date_min` (+1582 more)
+- **1588 isolated node(s):** `bar_interval`, `bytes`, `dataset`, `date_max`, `date_min` (+1583 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **95 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **93 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -2500,7 +2553,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Why does `Trade` connect `ExitConfig` to `test_manual_orders.py`, `Broker`, `jackknife`, `fetch_5min`, `test_sell_safety.py`, `exit_rule_replay.py`, `ai_value_replay.py`?**
   _High betweenness centrality (0.038) - this node is a cross-community bridge._
 - **What connects `bar_interval`, `bytes`, `dataset` to the rest of the system?**
-  _1587 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _1588 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `compute_liquidity_score` be split into smaller, more focused modules?**
   _Cohesion score 0.1168091168091168 - nodes in this community are weakly interconnected._
 - **Should `datetime` be split into smaller, more focused modules?**

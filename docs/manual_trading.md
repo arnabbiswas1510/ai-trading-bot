@@ -172,6 +172,12 @@ the bot to sell it.
 
 On restart, outstanding buy intents reconcile by account, contract, unique order
 reference and execution IDs. Unknown results retain their full reservation.
+Executions are deduplicated by execution ID. Completed-order quantities must
+agree with those executions; a missing quantity is not treated as zero. A
+broker-confirmed cancelled remainder can still leave purchased shares: the tab
+reports their filled quantity, and LIVE adoption uses those actual fills.
+Conflicting or incomplete evidence remains unresolved and is never resubmitted.
+
 Cloud ownership can restore **origin**, not missing local execution/order
 evidence. Losing the shared volume therefore does not automatically transfer
 management or cancel anything. Restore its backup and reconcile discrepancies;
