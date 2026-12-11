@@ -372,6 +372,7 @@ def reconcile_with_ibkr(ib: IB):
         sell_price_source = "unknown"
         sell_date_fill    = None
         has_sld_fill      = False
+        exit_origin       = None
 
         # If this position was partially scaled out earlier, its scale-out SLD
         # fill is in ibkr_fills too. Exclude everything up to and including that
@@ -383,7 +384,7 @@ def reconcile_with_ibkr(ib: IB):
         # ── Tier 1: ibkr_fills (persistent Supabase table) ───────────────
         try:
             _t1_query = client.table("ibkr_fills") \
-                .select("exec_id,shares,price,fill_time") \
+                .select("exec_id,shares,price,fill_time,order_origin") \
                 .eq("ticker", ticker).eq("side", "SLD").eq("account_id", target_account)
             # Floor the fill window at the CURRENT position's entry (or the
             # scale-out instant if the runner was already trimmed). Without this,
@@ -400,6 +401,9 @@ def reconcile_with_ibkr(ib: IB):
             sb_fills_res = _t1_query.order("fill_time", desc=False).execute()
             sb_fills = sb_fills_res.data or []
             if sb_fills:
+                origins = {f.get("order_origin") for f in sb_fills}
+                if len(origins) == 1 and origins <= {"MANUAL", "AUTOMATED"}:
+                    exit_origin = origins.pop()
                 total_qty  = sum(float(f["shares"]) for f in sb_fills)
                 if total_qty != int(pos["shares"]):
                     raise BrokerPositionError(
@@ -462,6 +466,10 @@ def reconcile_with_ibkr(ib: IB):
                     and (_scaled_at is None or f.execution.time > _scaled_at)
                 ]
                 if sell_fills:
+                    from fills import order_origin
+                    origins = {order_origin(getattr(f.execution, "orderRef", "")) for f in sell_fills}
+                    if len(origins) == 1 and origins <= {"MANUAL", "AUTOMATED"}:
+                        exit_origin = origins.pop()
                     total_qty  = sum(f.execution.shares for f in sell_fills)
                     if total_qty != int(pos["shares"]):
                         raise BrokerPositionError(
@@ -595,6 +603,7 @@ def reconcile_with_ibkr(ib: IB):
             "buy_reason":     buy_reason,
             "sell_price":     sell_price,
             "sell_reason":    sell_reason,
+            "exit_origin":    exit_origin,
             "sell_date":      sell_date_fill,   # None when fill not in session (Supabase auto-stamps)
             "profit_loss":    profit_loss,
             "percent_return": percent_return,

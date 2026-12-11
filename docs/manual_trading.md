@@ -1,269 +1,187 @@
-# Operator purchases and position management
+# Standalone manual trading
 
-The **Manual purchases** dashboard tab sends mode-guarded, durable requests to
-the execution agent. The web container never connects to IBKR. Only the operator
-selects tickers, dollar allocations and confirmations. Previewing is not buying;
-`confirmed` is not a fill; a pending mode transition is not a completed change.
-Neither research calibration completion nor position management mode enables
-the separate automated-buy permission.
+Open **https://trading.abiswas.us/manual** directly or follow **Manual trading**
+from the dashboard. Reloads and bookmarks work. This independent screen does not
+mount the dashboard, poll its portfolio APIs, or display its automated-entry
+control. The web container never connects to IBKR; the execution agent handles
+all broker operations.
 
-## Deploy before using the tab
+## Access and meaning of the purchase mode
 
-1. Apply `migrations/20261211_manual_position_ownership.sql` in the **live
-   Supabase** SQL editor, not research PostgreSQL. It is re-runnable; both
-   verification rows must report OK.
-2. The execution agent's existing Supabase client must use a **service-role**
-   credential. Anonymous/authenticated roles cannot see the capability sentinel
-   or ownership table. An empty sentinel response is a failure, never permission
-   to assume there are no UI holdings. Keep credentials server-side.
-3. Configure an explicit, verified `IBKR_ACCOUNT` in the execution container.
-   Configure `MANUAL_ORDER_PASSWORD` privately in the host's `.env` before using
-   LIVE (see below). CALIBRATING requires no additional password. Preserve the
-   existing HTTPS/Cloudflare access boundary and restrict direct backend access.
-4. Preserve and back up the shared `trading-control` Docker volume. It now holds
-   ownership, mode, request identities, cash reservations, fill basis and bot
-   protective-order identities, in addition to the automated-buy permission.
-5. Deploy matching web and execution images **before making any request**. Stop
-   the old executor before starting the new one; do not overlap versions. Confirm
-   the tab reports a ready protocol-1 execution agent. An old executor cannot
-   advertise this capability. Do not roll back to an executor without ownership
-   support while UI claims exist: it could import those holdings as automatic.
-   The protocol handshake is not permission to run mixed executor versions.
-   The execution image includes the manual-order store, worker and management
-   modules plus the exchange calendar used for purchase-time validation. Its build
-   rejects missing imports or calendar dependencies before publication.
-6. Confirm automated buying is OFF. Do not enable it as a workaround for a manual
-   order failure. Existing non-UI bot positions retain their normal protection.
+The existing HTTPS/Cloudflare access protection is the authorization boundary.
+**Anyone with access to the site can confirm real purchases and sales.** Restrict
+direct backend access. There is no additional application password or unlock
+step in either mode. Same-origin, JSON and versioned request-header checks defend
+browser commands; they are not a replacement for authentication at the perimeter.
+The separate dashboard `TRADING_CONTROL_TOKEN` remains unchanged.
 
-Missing ownership/schema/control storage blocks new broker writes rather than
-guessing ownership. Existing resting broker orders are not cancelled on startup.
-An inaccessible control volume can therefore also prevent repairing **legacy**
-positions' stops; restore it promptly and inspect IBKR. A heartbeat alone does
-not prove protection. Deployment must be schema-first.
-Protective authorization uses verified ownership, not the command-service
-heartbeat's 90-second freshness timer: a long monitor pass does not expire its
-own protection permission. New entries also require verified ownership.
+Both modes use **real money**, never a simulated account:
 
-## Allocation and confirmation
+* **CALIBRATING**, the initial purchase default: new purchases are MANUAL-managed.
+  The bot does not monitor, stop, scale out, rotate or sell those holdings.
+* **LIVE**: a conspicuous warning explains that new purchases are BOT-managed,
+  including automatic sales. Their actual acquisition fills seed protection.
+  There is an interval between the fill and verified protection; an error or the
+  mode label alone must never be treated as proof that stops are working.
 
-The tab loads CALIBRATING automatically. In LIVE, enter the password to unlock
-the screen first. Enter **Symbol** and **Amount (USD)**, or select **Use remaining
-available cash**, then choose **Review order**. This only requests a quote.
-Field errors are shown before sending; server checks remain authoritative.
-The separate automated-trading control/token panel is not shown on this page.
-It remains available on Dashboard and other pages; hiding it here does not change
-automated-buy permission or the manual-order requirement that it be OFF.
-Review the account suffix, shares and maximum reserved dollars, acknowledge the
-order, then choose **Confirm real purchase** and confirm the real-money prompt.
-The form explains when another request, stale agent, automated buying or a
-management transition prevents a new order. Mode controls are under **Manage
-position mode**; cost/quote details and older requests have separate disclosures.
-Unknown/partial outcomes and incomplete transitions are not hidden.
+Management is fixed **at purchase time**. Changing the purchase default does not
+transfer existing holdings or cancel any protection. A mode change after a buy
+preview invalidates that preview. The mode picker has its own confirmation and
+never enables automated buying or changes the research calibration engine.
+Existing bot-origin holdings retain bot management. Unknown external holdings
+remain quarantined from automatic management but can be explicitly sold here.
 
-Enter an arbitrary supported USD stock/ETF ticker and a positive dollar cap with
-at most two decimals. There are no recommended tickers or hard-coded portfolio
-amounts. Buy the fixed allocations **one at a time**, then select **remaining
-conservative settled cash** for SPY or another ticker you choose. This is not an
-atomic basket: every ticker has a separate preview and confirmation, and later
-quotes can change. One unresolved request blocks another; at most
-`MAX_POSITIONS` actual stock holdings may be open, including manual holdings.
+## Buy: cash first, then preview and confirm
 
-The executor qualifies exactly one USD stock contract and requires a real-time
-bid/ask no older than five seconds. Delayed/frozen data, prices below $1, spreads
-wider than 2%, ambiguous contracts and unknown fee estimates are rejected.
-Regular NYSE trading hours are required, with at least two minutes before close.
+Available cash appears **before entering a ticker**, including when there are no
+holdings. Its source is IBKR, with an account suffix and timestamp. Missing tags,
+conflicting open orders or stale data show **Unavailable**, never an invented
+zero or the dashboard's estimated balance. Snapshots older than 90 seconds cannot
+authorize a purchase. The worker refreshes them after requests and outcomes.
 
-The server computes whole shares at a cent-rounded ask limit. The cap includes
-a cash/fee allowance of the larger of **$5 or 1%** of the cap; the allowance must
-cover twice the broker's maximum commission estimate. Preview lifetime is
-**60 seconds**. The executor rechecks quote, account, contract, mode and cash
-before submission; it never raises the approved limit or share quantity.
-Principal is limited by the order; actual fees and market outcomes are not
-guaranteed. This does not guarantee exact dollar spending or a fill.
+Conservative available USD cash is:
 
-Cash is the minimum of fresh USD `SettledCash`, `TotalCashValue`,
-`AvailableFunds`, and `NetLiquidation - GrossPositionValue`, less retained manual
-purchase reservations. Equity minus gross exposure also caps cash that still
-includes money committed to an unsettled purchase outside this queue. Margin buying
-power is never used by itself; negative currency cash balances block buying.
-Unknown/open orders block purchases except identified bot GTC protective sells.
-Reservations remain through **two completed subsequent trading sessions** after
-a terminal purchase outcome (zero-fill broker-confirmed cancellations release
-their reservation). This deliberately can subtract a purchase twice after cash
-tags have already updated. The remaining-cash option is conservative, not “spend
-the exact cash balance”; it never recycles an unfilled or unknown purchase.
+```
+max(0, min(SettledCash, TotalCashValue, AvailableFunds,
+           NetLiquidation - GrossPositionValue) - retained purchase reservations)
+```
 
-Review account suffix, ticker, whole shares, limit, principal, fee allowance,
-total reservation, management mode and expiry. Check the acknowledgement and
-confirm the browser's real-purchase prompt. The executor submits an **IOC
-(immediate-or-cancel) limit order**: available shares may fill immediately, and
-the unfilled remainder is cancelled. Partial and zero fills are normal.
+Negative currency cash balances block purchases. Margin buying power is never
+used alone. Sale proceeds are not immediately recycled. Reservations remain
+through **two completed subsequent trading sessions** after a terminal buy,
+except confirmed zero-fill cancellations. This intentionally can subtract a
+purchase twice after cash tags update; “remaining cash” does not promise to spend
+every last dollar. Automatic new entries also wait until these reservations are
+released by the worker, so their older cash-sizing path cannot double-spend an
+unsettled manual purchase. This does not turn the saved entry switch OFF or stop
+protective exits.
 
-Request UUIDs are durable and bound to the instructions. Ownership is stored
-in Supabase and locally **before** submission. A `submitting` fence is committed
-before the broker call. Lost responses, crashes and `unknown` outcomes are never
-automatically resubmitted. Refresh status rather than creating a replacement.
-Discard only withdraws an intent not yet submitted; it is not a broker cancel.
-Use IBKR for direct manual sales/cancellations. An already claimed ticker cannot
-be merged, repurchased automatically, or silently reassigned.
+Enter an arbitrary supported USD stock/ETF symbol and a positive dollar cap with
+up to two decimals, or choose **Use remaining available cash**. **Review purchase**
+does not submit an order. Review the account suffix, whole shares, maximum price,
+reserved principal plus fees, purchase policy and expiry. Check the acknowledgement,
+then select **Confirm real purchase** and confirm the real-money prompt.
 
-## Two explicit position-management modes
+The executor requires exactly one qualified USD stock/ETF contract, a real-time
+bid/ask at most five seconds old, price at least $1, spread at most 2%, and a
+regular NYSE session at least two minutes before close. It computes whole shares
+at a cent-rounded ask limit. The cap reserves max(**$5, 1%**) for fees/cash, which
+must cover twice the broker's maximum commission estimate. Preview lifetime is
+**60 seconds**. Account, contract, quote, cash, share count and policy are checked
+again before submission, without raising the approved limit or quantity.
 
-**CALIBRATING (initial default)**: UI holdings are excluded from automated
-monitoring, stop repair, scale-outs, sells, managed-exit requests and rotation.
-They still consume actual account cash/exposure and position slots. Legacy
-bot-origin positions remain managed. This mode does not start/stop research
-calibration. There is **no bot loss protection** for these manual holdings.
+Manual confirmation works whether automated entry permission is ON or OFF.
+Pending requests serialize with automatic entries and exits under the shared
+operation lock; manual operations never toggle that permission. All actual
+holdings count toward `MAX_POSITIONS`. Additions to an existing ticker and reuse
+of a retained UI ownership claim are deliberately rejected rather than mixing
+lots with different origins or policies. Each ticker needs a separate preview
+and confirmation; there is no atomic basket.
 
-**LIVE**: UI purchases are eligible for the normal bot exit rules, including
-automatic sales. Existing UI holdings are taken over too, only after an operator
-confirms their fresh scope and the broker confirms protection. New purchases
-in LIVE are adopted after their IOC outcome and acquisition fills are resolved.
-There is a real interval between a fill and confirmed protection; the tab reports
-manual/transition until adoption succeeds. Failed/unknown protection requires
-operator inspection; never assume that the mode label proves each lot protected.
+## Sell: any account holding, explicit quantity and confirmation
 
-Takeover uses actual execution-weighted purchase price and the first execution
-timestamp, **not** a new day-zero purchase or IBKR's potentially round-trip-
-contaminated average cost. The high-water mark is the maximum of recorded
-observations, cost and the current quote; unobserved historical peaks are not
-invented. No historical close-above-entry evidence is fabricated. Existing
-ledger state is retained across mode changes. Missing fills, fractional shares,
-ledger conflicts or external quantity changes block takeover for reconciliation.
-The existing trailing/static OCA bracket is used; both legs, their quantities,
-blocking group and broker statuses must be confirmed. A price already below the
-required exit level blocks takeover rather than triggering an unexpected sell
-inside the transition. Once LIVE completes, ordinary exit rules can sell without
-another human confirmation.
+**Sell** lists all holdings in the explicitly configured account, not just
+UI purchases. Choose positive whole shares or **Sell all available shares**.
+The page shows entry origin and fixed management separately. Review the fresh
+bid-based minimum limit, gross proceeds, broker fee estimate, account, quantity
+and any identified protective orders. A separate acknowledgement and real-sale
+confirmation are mandatory. No short sales, fractional liquidation, other-account
+inventory or quantities exceeding fresh inventory are permitted.
 
-### LIVE → CALIBRATING
+Registered bot GTC protection on the chosen holding can be cancelled only as part
+of that confirmed preview. Cancellation must be acknowledged, orders rechecked,
+and inventory unchanged before the sale is submitted. A protective fill during
+cancellation aborts the sale and requires reconciliation. An unrelated,
+unregistered, other-client or already-executing order is never cancelled to force
+a sale through. This includes pre-upgrade protection whose ownership cannot be
+proved from durable identities: resolve such orders in IBKR first.
 
-Request a scope preview. It lists every UI ticker, current shares, open-order
-identities and already filled quantities, distinguishing positively registered
-bot protection from unrelated orders. Explicitly acknowledge cancellation.
+Both buys and sells use **IOC (immediate-or-cancel) limit orders**. Zero or partial
+fills are normal; “cancelled” refers to the unfilled remainder, not to filled
+shares. After a definitive sale outcome, previewed bot protection is restored
+for the broker-confirmed remainder, without increasing its quantity or loosening
+its saved prices/parameters. MANUAL-managed holdings do not acquire automatic
+protection. Full closes need no replacement orders.
 
-Confirmation immediately freezes new bot actions on UI holdings. The executor,
-at an idle boundary (never re-entrantly inside another sell), cancels **only**
-the listed, positively registered bot GTC protective orders. Other accounts,
-legacy bot holdings and unrelated orders are not cancelled. A shared
-cross-process operation lock serializes transitions, entry permissions and
-sell submission/cancellation. Pre-existing in-flight operations may complete
-before the confirmation is accepted.
+Protection restoration does not wait for Supabase accounting: the executor can
+restore the exact approved protection using durable terminal evidence even during
+a cloud outage. This narrowly scoped recovery permission does not authorize
+other trading or change ownership. New commands remain fenced until accounting
+and protection recovery both finish. Unknown replacement outcomes never cause
+duplicate protective submissions. There is no atomic transaction spanning IBKR
+and Supabase; a cancellation, disconnection or competing external order can still
+require operator action.
 
-Only broker cancellation acknowledgement, a fresh order snapshot and unchanged
-inventory allow `applied`. Partial fills/new fills, missing acknowledgement,
-new orders or changed quantities leave the transition **blocked**, not complete.
-Some orders may already have cancelled or filled; no rollback is promised.
-Review IBKR, request a fresh scope and explicitly confirm again. The old blocked
-request is superseded only by that confirmation. Old managed-exit requests for
-the UI tickers are cancelled in the ledger after broker checks finish.
+## Durable ownership, accounting and recovery
 
-### CALIBRATING → LIVE
+Supabase `manual_position_ownership` records immutable `entry_origin=MANUAL`
+and `management_policy=BOT|MANUAL`. Automated purchases instead write
+`entry_origin=AUTOMATED`, `management_policy=BOT` on `portfolio_positions`.
+Legacy entry origin stays unknown unless supported by evidence. Management and
+origin are different facts: a manually placed LIVE purchase is still manually
+placed even though the bot manages it.
 
-Unlock with the LIVE password before previewing, then explicitly authorize takeover.
-All UI holdings must pass acquisition,
-inventory and bracket verification before the completed mode changes. An
-incomplete takeover remains blocked; some broker stops may already exist.
-Unrelated orders block takeover and are never removed to make it pass.
+Broker executions carry explicit origin references for new automated buys,
+protective exits, and operator CLI orders. Reconciled exits inherit an origin
+only when all matched fills agree; old or unrecognized references stay unknown.
+Commission callbacks update the request audit and realized/remaining entry
+costs by execution ID even when fees arrive after order booking. Missing fees
+remain unknown, not zero.
 
-Neither transition changes automated-buy permission. Unmanaged UI positions or
-active manual requests/transitions also veto automated entries, even if an old
-permission remains ON. After successful LIVE adoption, the operator may separately
-enable automated entries; ordinary entry gates and account slot limits still
-apply. No calibration process automatically does either action.
+`manual_order_audit` records each submitted request's action, MANUAL order origin,
+original entry origin, policy, account, approved plan and actual execution IDs.
+The `apply_manual_order` database function atomically records terminal evidence,
+creates a new purchase position or reduces/closes an existing sale position, and
+inserts a sale's `trade_history` row exactly once. Manual sales have
+`exit_origin=MANUAL` without rewriting entry origin. Known entry commissions are
+allocated proportionately across partial sales; actual reported exit commissions
+are recorded. Missing commissions remain NULL, not zero; net results remain
+provisional until evidence exists.
 
-## Accounting and recovery
+An external holding without a known acquisition date/cost history can be sold,
+but its sale remains in the audit rather than inventing a realized-profit trade.
+A position with conflicting ledger quantity must be reconciled first. Partial
+sales advance the remaining lot's accounted-sell cutoff so a later automatic
+close cannot count those executions twice.
 
-If the page reports storage unavailable and the executor repeatedly exits with
-`ModuleNotFoundError: No module named 'manual_orders'`, deploy the corrected
-execution image. An executor that crashes during import cannot initialize the
-manual-order tables in the shared control database. A running corrected executor
-creates missing local tables idempotently and preserves saved entry permission,
-mode, requests and ownership. Do not delete the database, reset its volume, or
-enable automated buying to work around this error.
+SQLite in the shared control volume retains request UUIDs, fixed-policy mirrors,
+execution-ID evidence, cash reservations and protective identities. The durable
+submission fence is written before any broker submission/cancellation. Lost
+responses, restarts and unknown outcomes never automatically reissue an order.
+Discard withdraws only an intent that has not begun submission. Unknown/cancellation
+races stay blocked: inspect IBKR and reconcile evidence rather than deleting rows
+or creating a replacement request. Preserve and back up the shared volume.
 
-The Supabase ownership migration is still a separate prerequisite. After
-deployment, check that the executor stays running, that the manual-order page can
-read its mode, and that the worker reports ready. A web page loading or a generic
-heartbeat alone does not establish order readiness or protective-order health.
-The incident and packaging fix are recorded in the deployment addendum to
-`decisions/2026-12-11_operator-orders-and-management-modes.md`.
+## Deployment and upgrade
 
-The tab shows broker position marks with source and timestamp. Account equity
-remains anchored to IBKR `NetLiquidation`; manual assets are not spendable cash.
-CALIBRATING holdings are shown separately from strategy positions. LIVE-managed
-UI positions appear in the strategy ledger, without double-counting their
-unrealized P&L. Quotes/marks may be stale; do not confuse them with an executable
-preview.
+1. Apply `migrations/20261211_manual_position_ownership.sql` **if not already
+   applied**, then `migrations/20261211_standalone_manual_trading.sql` in **live
+   Supabase**, not local research PostgreSQL. Both are re-runnable; the second's
+   verification rows must report OK. These scripts do not place broker orders.
+2. Keep the existing server-side service-role Supabase credential and explicit
+   verified `IBKR_ACCOUNT`. No new password, token or calibration setting is
+   required. Old manual-password configuration is unused and can be removed.
+3. Preserve the `trading-control` volume. Deploy matching **protocol-2** web and
+   executor images together; do not overlap executors. The protocol gate rejects
+   old browser headers and mismatched schema/worker versions. Applying the new
+   migration before the new executor intentionally fences old manual writes.
+4. Old unsubmitted previews/confirmations are rejected, not reinterpreted.
+   Partly applied/blocked legacy mode transitions and unresolved legacy broker
+   orders must be reconciled before the new service becomes ready. Never erase
+   them as an upgrade workaround.
+5. Legacy cloud claims without a policy are initialized only from the original
+   local claim's confirmed `managed` state, never from the latest global mode.
+   A missing/mismatched volume blocks that conversion. Existing saved entry
+   permission, mode, fills and request history are preserved.
+6. Confirm `/manual` loads directly, the worker stays running, cash has a fresh
+   broker timestamp, and existing broker protection remains intact. A heartbeat
+   or dashboard reachability alone proves none of these. No production migration,
+   deployment or real order is performed while authoring this patch.
 
-An unrecognized broker holding without an existing strategy lot or UI claim is
-quarantined and alerted, not automatically imported with an invented purchase
-date. Its asset value still contributes to account equity. Resolve ownership
-and acquisition evidence explicitly; simply appearing in IBKR does not authorize
-the bot to sell it.
+The web remains broker-free. Executor packaging includes `manual_sales.py` and
+the existing import/calendar build check; offline copied-image tests guard missing
+dependencies. Cloud ownership does not replace lost local execution/recovery
+evidence. Restore backups and reconcile discrepancies; do not delete claims,
+fabricate fills or roll back to an executor without ownership protection.
 
-On restart, outstanding buy intents reconcile by account, contract, unique order
-reference and execution IDs. Unknown results retain their full reservation.
-Executions are deduplicated by execution ID. Completed-order quantities must
-agree with those executions; a missing quantity is not treated as zero. A
-broker-confirmed cancelled remainder can still leave purchased shares: the tab
-reports their filled quantity, and LIVE adoption uses those actual fills.
-Conflicting or incomplete evidence remains unresolved and is never resubmitted.
-
-Cloud ownership can restore **origin**, not missing local execution/order
-evidence. Losing the shared volume therefore does not automatically transfer
-management or cancel anything. Restore its backup and reconcile discrepancies;
-never delete claims or fabricate fills to unblock an order. This release has no
-automated claim deletion/lot merging or arbitrary broker-order cancellation API.
-
-## Password setup and access boundary
-
-Set `MANUAL_ORDER_PASSWORD` using a private editor/secret manager in the production
-host's `.env`, outside version control. The password can be human-chosen; there
-is no 32-character requirement. No password, verifier or hash is included in
-patch 128, and authoring the patch does **not** configure production.
-
-Compose already loads that host `.env` into `trading-bot`; after saving it, the
-operator must recreate the web container to load it, for example
-`docker compose up -d --no-deps --force-recreate trading-bot` from the deployment
-directory. This is an operator setup instruction, not an action performed by the
-patch. It need not restart the gateway or executor. Keep the host file private.
-Normal deployment does not regenerate `.env`. A manual `scripts/render_env.sh`
-run **does** replace it from the template: use a private template entry of
-`MANUAL_ORDER_PASSWORD=@bws` and the matching Bitwarden secret if using that
-workflow; do not render the committed blank over a configured password.
-
-With an empty/unresolved password, CALIBRATING still works, but LIVE and takeover
-are locked with a setup message. Current LIVE mode and every pending
-confirmed/applying/blocked transition require the password for manual-order
-data and commands. An older LIVE preview cannot bypass it. Returning to
-CALIBRATING remains locked until cancellation completes safely. Mode changes
-clear the unlock; unlocking the completed LIVE screen again is deliberate.
-Automated-buy permission and its separate credential are unchanged.
-
-The password travels only in the manual API's Authorization header over HTTPS,
-with constant-time server comparison. It is held in page memory, never URLs,
-local/session storage or a login cookie, and is cleared on locking, leaving the
-tab and completed mode/revision changes. Public mode polling contains no
-holdings, account or order data and sends no password. Authentication failures
-hide previously displayed data; transient failures hide stale data without
-repeated password prompts. Five incorrect provided passwords in 60 seconds
-cause a one-minute retry response per web process. This bounded protection resets
-on process restart and is not a distributed authentication service.
-
-**Anyone with dashboard access can place explicitly confirmed CALIBRATING
-purchases. Input validation is not authentication.** Keep Cloudflare Access and
-network restrictions in place; do not expose the backend directly to the public
-internet. This password gates the manual API, not all other dashboard endpoints.
-Do not log Authorization headers. Plain HTTP is only for trusted local development.
-The manual router rejects unrelated browser origins, requires
-`X-Manual-Orders: 1` for private reads/actions and `application/json` for writes.
-It checks Origin against the actual Host rather than trusting forwarded headers.
-These checks prevent unrelated websites from submitting commands through the
-dashboard's otherwise permissive development CORS setup; they are not user
-authentication. Non-browser callers inside the trusted boundary can send the
-same header. Use the same-origin Vite `/api/manual-orders` proxy in development.
-
-See `decisions/2026-12-11_operator-orders-and-management-modes.md` for execution
-and `decisions/2026-12-11_live-only-manual-purchase-password.md` for access/UI
-reasoning.
+See `decisions/2026-12-11_standalone-manual-trading.md` for why.

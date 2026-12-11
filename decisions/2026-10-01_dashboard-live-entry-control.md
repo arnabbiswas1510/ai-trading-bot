@@ -3,15 +3,17 @@
 Date: 2026-10-01
 Status: Accepted — with documented UI-order and ownership-authority exceptions
 
-> 2026-12-11: [Operator orders and management modes](2026-12-11_operator-orders-and-management-modes.md)
-> add a separately confirmed UI purchase path that requires automated buying OFF.
+> 2026-12-11: [Standalone manual trading](2026-12-11_standalone-manual-trading.md)
+> adds a separately confirmed UI purchase/sale path that works with entry permission
+> ON or OFF. Pending requests and retained cash reservations fence automated entries.
 > CLI/automated entry gates remain. The submission reservation now uses a shared
 > operation file lock rather than holding SQLite's writer transaction through
 > the broker call. An enclosing protective operation may retain that lock through
 > fill reconciliation, so a competing permission save can be rejected until it
 > finishes. Missing entry permission alone does not disable protection,
-> but missing ownership authority must block new broker writes rather than risk
-> selling a manual holding. The original decision below records the prior scope.
+> but missing ownership authority blocks new broker writes rather than risking
+> a manual holding. Narrow recovery of previewed protection after a durable terminal
+> manual sale remains possible during cloud outages. The original body records the prior scope.
 
 ## Context
 

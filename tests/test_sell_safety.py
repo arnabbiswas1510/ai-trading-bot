@@ -211,7 +211,7 @@ def test_both_oca_legs_exist_before_transmission(oca):
     def place(contract, order):
         submitted.append(order)
         return NS(contract=contract, order=order,
-                  orderStatus=NS(status="PendingSubmit"))
+                  orderStatus=NS(status="PendingSubmit", filled=0))
 
     ib.placeOrder.side_effect = place
     if oca:
@@ -240,7 +240,7 @@ def test_failed_second_leg_cancels_staged_first_leg():
         if staged:
             raise RuntimeError("second submission failed")
         trade = NS(contract=contract, order=order,
-                   orderStatus=NS(status="PendingSubmit"))
+                   orderStatus=NS(status="PendingSubmit", filled=0))
         order.clientId = 1
         staged.append(trade)
         ib.openTrades.return_value = staged

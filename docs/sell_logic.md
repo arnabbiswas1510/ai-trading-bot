@@ -1470,12 +1470,24 @@ and the automated ladder governs every position.
 See `decisions/2026-08-18_smart-oca-managed-exit.md` for why.
 # UI-origin position management
 
-The rules below apply to bot-managed positions. CALIBRATING excludes UI
-purchases from automatic exits, stops/repair, scale-outs, managed exits and
-rotation; legacy bot positions remain managed. LIVE takeover includes existing
-UI holdings, but only after explicit scope confirmation and broker-verified
-protection using actual fill cost/age. Returning to CALIBRATING freezes new UI
-bot actions first, then cancels only explicitly scoped, registered bot
-protection. Partial cancellation/fill races remain blocked, never reported as
-complete. No startup cancellation occurs. See [manual trading](manual_trading.md)
-and `decisions/2026-12-11_operator-orders-and-management-modes.md` for why.
+These rules apply to bot-managed positions. Management is fixed at purchase:
+CALIBRATING purchases are excluded from automatic exits, stops/repair, scale-outs,
+managed exits and rotation, even after the global mode changes. LIVE purchases
+receive bot management using actual fill cost/age; later CALIBRATING mode does not
+cancel their protection. Legacy bot positions remain managed.
+
+The standalone `/manual` site can explicitly sell any account long USD stock/ETF
+holding after a fresh quantity/price/protection preview and confirmation. Pending
+sales fence automatic actions on that ticker. Only positively registered,
+previewed bot protection can be cancelled, with acknowledgement and unchanged
+inventory required before submitting the bounded IOC sale. External or unknown
+orders require IBKR reconciliation. A confirmed partial/zero fill restores the
+previewed bot protection for the remaining shares independently of cloud
+accounting availability. MANUAL holdings do not gain automatic protection.
+Unknown outcomes never auto-resubmit; no global mode change cancels orders.
+
+Manual sale origin is separate from original entry origin. Transactional accounting
+preserves basis, proportionate fees and the remaining lot's accounted-fill cutoff.
+Unknown external acquisition history is audited without fabricated P&L or dates.
+See [manual trading](manual_trading.md) and
+`decisions/2026-12-11_standalone-manual-trading.md` for why.

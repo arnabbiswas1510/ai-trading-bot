@@ -1,4 +1,4 @@
-"""Broker-confirmed, operator-requested management of UI-origin holdings only."""
+"""Broker-confirmed protection for purchases whose fixed policy is BOT."""
 from datetime import datetime, timezone
 import json
 import time
@@ -148,9 +148,9 @@ def adopt(ib, client, item):
         claim = conn.execute("SELECT * FROM manual_ownership WHERE ticker=?", (ticker,)).fetchone()
         request = conn.execute("SELECT * FROM manual_orders WHERE id=?", (claim["request_id"],)).fetchone()
     if not state or not state["first_fill"] or not state["basis"]:
-        raise store.ManualOrderError(f"{ticker}: actual acquisition fills unavailable; takeover blocked.")
+        raise store.ManualOrderError(f"{ticker}: actual acquisition fills unavailable; automatic protection blocked.")
     if request and request["state"] not in ("filled", "cancelled"):
-        raise store.ManualOrderError(f"{ticker}: buy outcome is unresolved; takeover blocked.")
+        raise store.ManualOrderError(f"{ticker}: buy outcome is unresolved; automatic protection blocked.")
     rows = client.table("portfolio_positions").select("*").eq("ticker", ticker).execute().data
     if not isinstance(rows, list) or len(rows) > 1:
         raise store.ManualOrderError("Ambiguous portfolio ledger.")
@@ -186,7 +186,7 @@ def adopt(ib, client, item):
     if not power_held and prove_it_is_proven(position, peak_pct):
         hard = max(hard, float(position.get("hard_stop_price") or 0))
     if hard >= current or (not power_held and level is not None and level >= current):
-        raise store.ManualOrderError(f"{ticker}: price already below required exit level; resolve in IBKR before takeover.")
+        raise store.ManualOrderError(f"{ticker}: price already below required exit level; resolve in IBKR before automatic protection.")
     trail = float(position.get("stop_loss_pct") or STOP_LOSS_PCT)
     if power_held:
         trail = max(trail, POWER_HOLD_TRAIL_PCT)
@@ -194,7 +194,8 @@ def adopt(ib, client, item):
         trail = _compute_dynamic_trail_pct((current / basis - 1) * 100, calendar_days, trail,
                                           prove_it_trail_pct(level, current, phase)) or trail
     position.update(hwm_price=peak, highest_unrealized_pct=peak_pct,
-                    stop_loss_pct=trail, hard_stop_price=hard)
+                    stop_loss_pct=trail, hard_stop_price=hard,
+                    entry_origin="MANUAL", management_policy="BOT")
     client.table("portfolio_positions").upsert(position).execute()
     sells = _active_sells(ib, selected, ticker)
     if not sells:
@@ -227,48 +228,7 @@ def adopt(ib, client, item):
 
 
 def process(ib, client):
-    """Called only at an idle boundary in the execution agent, never from web."""
-    with store.operation():
-        with store.transaction(read_only=True) as conn:
-            requests = [dict(r) for r in conn.execute(
-                "SELECT * FROM mode_requests WHERE state IN ('quote_requested','preview','confirmed','applying') ORDER BY created")]
-        for request in requests:
-            rid = request["id"]
-            if request["state"] == "preview":
-                if request["expires"] < time.time():
-                    _set(rid, "expired", "Scope expired without broker actions.")
-                continue
-            try:
-                current = snapshot(ib)
-                if request["state"] == "quote_requested":
-                    with store.transaction() as conn:
-                        conn.execute("UPDATE mode_requests SET state='preview',scope=?,expires=? WHERE id=?",
-                                     (json.dumps(current), time.time() + 60, rid))
-                    continue
-                approved = json.loads(request["scope"])
-                _assert_same_inventory(approved, current)
-                if request["state"] == "confirmed" and approved != current:
-                    raise store.ManualOrderError("Open orders changed since preview; review scope again.")
-                _set(rid, "applying", "Awaiting broker confirmation; NOT complete.")
-                if request["target"] == "CALIBRATING":
-                    cancel_scope(ib, approved)
-                    for item in approved:
-                        client.table("exit_requests").update({
-                            "status": "CANCELLED", "note": "UI ownership returned to operator"
-                        }).eq("ticker", item["ticker"]).in_("status", ["PENDING", "PLACED"]).execute()
-                else:
-                    for item in current:
-                        if any(not o["bot_owned"] for o in item["orders"]):
-                            raise store.ManualOrderError("Unrelated orders exist on UI holdings; takeover blocked, nothing cancelled.")
-                        adopt(ib, client, item)
-                _assert_same_inventory(approved, snapshot(ib))
-                with store.transaction() as conn:
-                    conn.execute("UPDATE management_mode SET mode=?,revision=revision+1 WHERE id=1",
-                                 (request["target"],))
-                    conn.execute("UPDATE ui_management SET managed=?", (int(request["target"] == "LIVE"),))
-                    conn.execute("UPDATE mode_requests SET state='applied',detail=? WHERE id=?",
-                                 ("Broker checks completed. Automated buy permission unchanged.", rid))
-            except Exception as exc:
-                detail = str(exc) if isinstance(exc, store.ManualOrderError) else (
-                    f"{type(exc).__name__}: check execution logs. Mode NOT complete.")
-                _set(rid, "blocked" if request["state"] in ("confirmed", "applying") else "rejected", detail)
+    """Old partly-applied handovers require reconciliation, never resumption."""
+    with store.transaction(read_only=True) as conn:
+        if store.pending_mode(conn):
+            raise store.ManualOrderError("Legacy handover unresolved. Reconcile its broker orders and ownership before upgrading.")

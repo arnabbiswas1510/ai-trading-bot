@@ -259,7 +259,7 @@ def _place_sell(ib: IB, supabase, position: dict, account: str) -> dict | None:
     order.account       = account
     order.transmit      = True
 
-    trade = submit_sell_orders(ib, contract, [order], account)[0]
+    trade = submit_sell_orders(ib, contract, [order], account, origin="MANUAL")[0]
 
     # Wait up to 60s for fill
     for i in range(60):
@@ -298,6 +298,9 @@ def _place_sell(ib: IB, supabase, position: dict, account: str) -> dict | None:
         "buy_price":      buy_price,
         "buy_date":       buy_date.isoformat(),
         "buy_reason":     buy_reason,
+        "entry_origin":   position.get("entry_origin"),
+        "management_policy": position.get("management_policy"),
+        "exit_origin":    "MANUAL",
         "sell_price":     fill_price,
         "sell_date":      datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "sell_reason":    "force_sell",

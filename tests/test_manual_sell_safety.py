@@ -1,5 +1,6 @@
 """Offline manual-tool regressions using broker-shaped orders and executions."""
 import datetime
+from itertools import count
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 
@@ -23,7 +24,8 @@ class Broker:
         self.trades = []
         self.submissions = []
         self.cancellations = []
-        self.client = NS(clientId=1)
+        order_ids = count(100)
+        self.client = NS(clientId=1, getReqId=lambda: next(order_ids))
         self.RequestTimeout = 0
         self.cancel_ack = True
         self.fill_quantity = None
@@ -66,7 +68,7 @@ class Broker:
 
     def pending(self, quantity=1004, account=ACCOUNT, client_id=1):
         order = Order(action="SELL", orderType="TRAIL", totalQuantity=quantity,
-                      account=account, clientId=client_id, orderId=len(self.trades) + 1)
+                      account=account, clientId=client_id, orderId=self.client.getReqId())
         trade = Trade(self.contract, order,
                       OrderStatus(status="Submitted", remaining=quantity))
         self.trades.append(trade)
@@ -87,7 +89,8 @@ class Broker:
         self.quantity -= quantity
 
     def placeOrder(self, contract, order):
-        order.orderId = len(self.trades) + 1
+        if not order.orderId:
+            order.orderId = self.client.getReqId()
         order.clientId = self.client.clientId
         trade = Trade(contract, order,
                       OrderStatus(status="Submitted", remaining=order.totalQuantity))

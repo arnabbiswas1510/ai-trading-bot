@@ -14,6 +14,7 @@ import datetime
 import sys
 import os
 import contextlib
+from itertools import count
 import pytest
 import pandas as pd
 from unittest.mock import MagicMock, patch, call
@@ -163,6 +164,7 @@ def make_ib_mock(symbols: list | None = None, avg_cost: float = 100.0) -> MagicM
         if t.orderStatus.status not in ("Filled", "Cancelled", "ApiCancelled")
     ]
     ib.client.clientId = 1
+    ib.client.getReqId.side_effect = count(100)
     ib.cancelOrder.return_value = None
     return ib
 
@@ -474,7 +476,7 @@ def make_supabase_mock(
             t.select.return_value.execute.return_value.data = []
 
         elif name == "manual_order_schema":
-            t.select.return_value.eq.return_value.execute.return_value.data = [{"version": 1}]
+            t.select.return_value.eq.return_value.execute.return_value.data = [{"version": 2}]
 
         elif name == "cash_flows":
             t.insert.return_value.execute.return_value = MagicMock()

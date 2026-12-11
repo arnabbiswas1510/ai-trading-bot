@@ -3,6 +3,30 @@
 Every rule, constant or code path deliberately deleted from this repository is
 recorded here **before** it is removed.
 
+## 2026-12-11: Global UI-holding handover and extra LIVE password
+
+**Retired:** `MANUAL_ORDER_PASSWORD`, `authorize`, `_failed_passwords`,
+`access_state`, `/api/manual-orders/unlock`, session `unlock`/`lock`, password
+forms, `require_automation_off`, and the global cancellation/takeover branches
+of `position_management.process`. Locations: `backend/manual_orders_api.py`,
+`manual_orders.py`, `manual_order_worker.py`, `position_management.py`,
+`frontend/src/components/ManualOrders.jsx`, `frontend/src/lib/manualOrders.js`,
+their manual-order tests, and `.env.template`. These were active code in patches
+127–129; whether any real order or handover used them is not verified.
+
+Previously mode changes transferred all UI holdings and CALIBRATING cancelled
+their registered protection. The extra password guarded LIVE access. The
+operator instead chose fixed purchase-time management and existing site access
+protection, with explicit real-order confirmations. Manual and automated entries
+now coexist through the existing operation lock and pending-command fence, not
+by requiring the global entry switch OFF. Protection identity tracking and
+per-purchase adoption are retained, not retired.
+
+See `decisions/2026-12-11_standalone-manual-trading.md`.
+Recover the prior implementation with `git show f471415:<path>`. Restore a
+handover or extra credential only following a new explicit operator decision;
+never reinterpret outstanding old commands as new authorizations.
+
 ## 2026-12-11: All-mode manual-purchase token gate
 
 **Replaced:** `MANUAL_ORDER_TOKEN`, its 32-character/different-from-trading-token
@@ -1063,6 +1087,11 @@ sales. It is now quarantined with an explicit alert and remains valued in accoun
 equity, but is not inserted into strategy management. UI-origin takeover is a
 different, explicitly confirmed path in `position_management.adopt`, using
 acquisition fills rather than invented age/cost.
+
+**2026-12-11 clarification:** the later standalone-site decision fixes UI
+management at purchase time. `position_management.adopt` now establishes
+protection only for purchases already authorized as BOT-managed; it is not a
+global mode-handover path. See `decisions/2026-12-11_standalone-manual-trading.md`.
 
 See `decisions/2026-12-11_operator-orders-and-management-modes.md`. Restore code:
 `git show e29fd03:reconciliation.py` and `git show e29fd03:tests/test_reconcile.py`.

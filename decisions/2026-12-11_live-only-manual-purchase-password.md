@@ -1,7 +1,12 @@
 # Simple manual purchases with a LIVE-only password
 
 Date: 2026-12-11
-Status: Accepted
+Status: Superseded by [standalone fixed-policy manual trading](2026-12-11_standalone-manual-trading.md)
+
+> 2026-12-11: The extra LIVE password and global handover described below no
+> longer apply. Both modes rely on existing site access protection, retain real
+> order confirmation, and fix management at purchase time. The original decision
+> body records the prior design and is not current setup guidance.
 
 ## Context
 

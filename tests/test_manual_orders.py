@@ -27,12 +27,24 @@ def ready(monkeypatch):
     monkeypatch.setenv("IBKR_ACCOUNT", "TEST")
 
 
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    import socket
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Network access is forbidden in manual order tests")
+
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+
+
 def claim(ticker="XYZ", managed=False):
     request_id = str(uuid4())
     with store.transaction() as conn:
         conn.execute("INSERT INTO manual_ownership VALUES(?,?,?,?)", (ticker, "TEST", 10, request_id))
         conn.execute("INSERT INTO ui_management(ticker,managed,peak,first_fill,basis,acquired_shares) "
                      "VALUES(?,?,100,'2026-12-10T15:00:00+00:00',100,10)", (ticker, int(managed)))
+        conn.execute("INSERT INTO position_policy VALUES(?,?,'MANUAL')",
+                     (ticker, "BOT" if managed else "MANUAL"))
     return request_id
 
 
@@ -85,7 +97,8 @@ def quote_preview(ticker="XYZ", mode="CALIBRATING"):
     plan = {"account": "TEST", "account_hint": "TEST", "con_id": 10, "ticker": ticker,
             "shares": 9, "limit_cents": 10000, "reserved_cents": 91000,
             "budget_cents": 100000, "fee_buffer_cents": 1000,
-            "available_cents": 1000000, "expires": time.time() + 60, "mode": mode}
+            "available_cents": 1000000, "expires": time.time() + 60, "mode": mode,
+            "management_policy": "BOT" if mode == "LIVE" else "MANUAL", "entry_origin": "MANUAL"}
     store.update(rid, "preview", plan=json.dumps(plan))
     return rid, plan
 
@@ -106,13 +119,12 @@ def test_uuid_is_idempotent_and_payload_binding_is_enforced(ready):
         store.request_quote(str(uuid4()), "QQQ", None, True)
 
 
-def test_no_capability_no_commands_and_automation_off_is_required():
-    with pytest.raises(store.ManualOrderError):
-        store.request_quote(str(uuid4()), "SPY", "100", False)
-    trading_control.set_entries_enabled(False)
+def test_missing_capability_blocks_commands_even_with_automated_entries_enabled():
+    assert trading_control.get_status()["live_entries_enabled"]
     store.service_status("Offline agent", ready=False)
     with pytest.raises(store.ManualOrderError, match="not ready"):
         store.request_quote(str(uuid4()), "SPY", "100", False)
+    assert trading_control.get_status()["live_entries_enabled"]
 
 
 def test_expired_preview_and_changed_mode_are_rejected(ready):
@@ -160,9 +172,10 @@ def test_live_managed_ui_can_sell_but_unrelated_sell_never_cancelled(ready):
     store.require_bot_owned("LEGACY")
 
 
-def test_bot_order_identity_is_durable_before_broker_submission(ready):
-    claim(managed=True)
-    mode_live()
+@pytest.mark.parametrize("manual_purchase", [True, False])
+def test_bot_order_identity_is_durable_before_broker_submission(ready, manual_purchase):
+    if manual_purchase:
+        claim(managed=True)
     ib = broker()
     def placed(contract, order):
         with store.transaction(read_only=True) as conn:
@@ -173,6 +186,8 @@ def test_bot_order_identity_is_durable_before_broker_submission(ready):
     order = Order(action="SELL", totalQuantity=10, account="TEST", orderType="STP")
     submit_sell_orders(ib, ib.reqPositions.return_value[0].contract, [order], "TEST")
     assert order.orderRef.startswith("ui-protect:")
+    assert type(order.orderId) is int
+    assert order.orderId > 0
 
 
 def test_missing_cloud_marker_is_not_an_empty_ownership_table(ready):
@@ -193,11 +208,19 @@ def test_budget_uses_smallest_cash_tag_and_rejects_unreserved_open_orders(ready)
 
 
 @pytest.mark.parametrize("value", ["nan", "inf", "-1", "0"])
-def test_bad_or_nonpositive_cash_cannot_authorize_buy(ready, value):
+def test_bad_or_nonpositive_cash_cannot_authorize_buy(ready, monkeypatch, value):
     ib = broker(0)
     ib.accountValues.return_value[0].value = value
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
+    monkeypatch.setattr(worker, "market_open", lambda: None)
+    monkeypatch.setattr(worker, "executable_quote", lambda *a: (
+        Stock("XYZ", "SMART", "USD", conId=10), 10000))
+    if value in ("-1", "0"):
+        assert worker.broker_snapshot(ib, "TEST")[1] == 0
     with pytest.raises(store.ManualOrderError):
-        worker.broker_snapshot(ib, "TEST")
+        worker.make_plan(ib, client, {"ticker": "XYZ", "allocation": 10000})
+    ib.placeOrder.assert_not_called()
 
 
 def test_whole_share_remaining_cash_and_commission_buffer(ready, monkeypatch):
@@ -247,7 +270,7 @@ def test_changed_price_rejects_before_claim_or_broker_write(ready, monkeypatch):
     ib.placeOrder.assert_not_called()
 
 
-def test_mode_preview_never_calls_broker_writes_and_confirm_freezes_only_ui(ready):
+def test_mode_preview_and_confirmation_leave_existing_bot_policy_unchanged(ready):
     claim(managed=True)
     mode_live()
     ib = broker()
@@ -256,15 +279,18 @@ def test_mode_preview_never_calls_broker_writes_and_confirm_freezes_only_ui(read
     management.process(ib, MagicMock())
     assert store.status()["transitions"][0]["state"] == "preview"
     assert not store.blocked_tickers()
-    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
-    assert store.blocked_tickers() == {"XYZ"}
+    store.confirm_mode(rid, "NEW PURCHASES CALIBRATING")
+    assert not store.blocked_tickers()
+    store.require_bot_owned("XYZ")
     store.require_bot_owned("LEGACY")
     ib.placeOrder.assert_not_called()
     ib.cancelOrder.assert_not_called()
-    assert store.status()["mode"]["mode"] == "LIVE"
+    assert store.status()["mode"]["mode"] == "CALIBRATING"
+    with store.transaction(read_only=True) as conn:
+        assert conn.execute("SELECT management_policy FROM position_policy").fetchone()[0] == "BOT"
 
 
-def test_calibrating_cancels_only_confirmed_bot_protection_then_marks_applied(ready):
+def test_calibrating_default_never_cancels_existing_bot_or_external_protection(ready):
     claim(managed=True)
     mode_live()
     ib = broker()
@@ -275,43 +301,43 @@ def test_calibrating_cancels_only_confirmed_bot_protection_then_marks_applied(re
                    contract=bot.contract, orderStatus=NS(status="Submitted", filled=0), fills=[])
     ib.reqAllOpenOrders.return_value.append(unrelated)
     ib.openTrades.return_value = list(ib.reqAllOpenOrders.return_value)
-    def cancel(order):
-        bot.orderStatus.status = "Cancelled"
-        ib.reqAllOpenOrders.return_value = [unrelated]
-        ib.openTrades.return_value = [unrelated]
-    ib.cancelOrder.side_effect = cancel
     rid = str(uuid4())
     store.request_mode(rid, "CALIBRATING")
     management.process(ib, MagicMock())
-    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
+    store.confirm_mode(rid, "NEW PURCHASES CALIBRATING")
     management.process(ib, MagicMock())
     assert store.status()["transitions"][0]["state"] == "applied"
     assert store.status()["mode"]["mode"] == "CALIBRATING"
-    ib.cancelOrder.assert_called_once_with(bot.order)
+    ib.cancelOrder.assert_not_called()
+    ib.placeOrder.assert_not_called()
+    assert bot.orderStatus.status == "Submitted"
+    store.require_bot_owned("XYZ")
     assert not trading_control.get_status()["live_entries_enabled"]
 
 
-def test_cancel_fill_race_blocks_completion_and_requires_new_confirmation(ready):
+@pytest.mark.parametrize("state", ["applying", "blocked"])
+def test_legacy_handover_is_blocked_without_resuming_broker_writes(ready, state):
     claim(managed=True)
     mode_live()
     ib = broker()
     trade = protective(ib)
     register(trade)
-    def cancel(order):
-        trade.orderStatus.status = "Filled"
-        trade.orderStatus.filled = 10
-    ib.cancelOrder.side_effect = cancel
     rid = str(uuid4())
-    store.request_mode(rid, "CALIBRATING")
-    management.process(ib, MagicMock())
-    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
-    management.process(ib, MagicMock())
-    assert store.status()["transitions"][0]["state"] == "blocked"
+    with store.transaction() as conn:
+        conn.execute("INSERT INTO mode_requests(id,target,revision,state,scope,created,expires,protocol) "
+                     "VALUES(?,'CALIBRATING',0,?,'[]',?,?,1)",
+                     (rid, state, time.time(), time.time() + 60))
+    store.initialize()
+    with pytest.raises(store.ManualOrderError, match="Legacy handover"):
+        management.process(ib, MagicMock())
+    with pytest.raises(store.ManualOrderError, match="legacy transition"):
+        store.request_mode(str(uuid4()), "CALIBRATING")
+    with pytest.raises(store.ManualOrderError, match="transition pending"):
+        store.request_quote(str(uuid4()), "SPY", "100", False)
+    assert store.status()["transitions"][0]["state"] == state
     assert store.status()["mode"]["mode"] == "LIVE"
-    assert store.blocked_tickers() == {"XYZ"}
-    management.process(ib, MagicMock())
-    assert ib.cancelOrder.call_count == 1
-    assert store.request_mode(str(uuid4()), "CALIBRATING")["state"] == "quote_requested"
+    ib.cancelOrder.assert_not_called()
+    ib.placeOrder.assert_not_called()
 
 
 def test_startup_never_cancels_and_missing_snapshot_cannot_complete(ready):
@@ -325,20 +351,24 @@ def test_startup_never_cancels_and_missing_snapshot_cannot_complete(ready):
         management.snapshot(ib)
 
 
-def test_live_transition_requires_all_protections_and_never_enables_buys(ready, monkeypatch):
+def test_live_default_never_adopts_existing_manual_positions_or_enables_entries(ready, monkeypatch):
     claim()
     ib = broker()
     rid = str(uuid4())
     store.request_mode(rid, "LIVE")
     management.process(ib, MagicMock())
-    store.confirm_mode(rid, "ENABLE AUTOMATIC EXITS")
-    adopt = MagicMock(side_effect=store.ManualOrderError("protection not confirmed"))
+    store.confirm_mode(rid, "NEW PURCHASES LIVE")
+    adopt = MagicMock(side_effect=AssertionError("Existing manual policy must never change"))
     monkeypatch.setattr(management, "adopt", adopt)
     management.process(ib, MagicMock())
-    assert store.status()["mode"]["mode"] == "CALIBRATING"
-    assert store.status()["transitions"][0]["state"] == "blocked"
+    worker.ManualOrderWorker(ib, MagicMock()).manage_live(MagicMock())
+    assert store.status()["mode"]["mode"] == "LIVE"
+    assert store.status()["transitions"][0]["state"] == "applied"
     assert store.blocked_tickers() == {"XYZ"}
     assert not trading_control.get_status()["live_entries_enabled"]
+    adopt.assert_not_called()
+    ib.placeOrder.assert_not_called()
+    ib.cancelOrder.assert_not_called()
 
 
 def test_empty_live_transition_is_durable_but_still_no_auto_buys(ready):
@@ -346,7 +376,7 @@ def test_empty_live_transition_is_durable_but_still_no_auto_buys(ready):
     rid = str(uuid4())
     store.request_mode(rid, "LIVE")
     management.process(ib, MagicMock())
-    store.confirm_mode(rid, "ENABLE AUTOMATIC EXITS")
+    store.confirm_mode(rid, "NEW PURCHASES LIVE")
     management.process(ib, MagicMock())
     store.initialize()
     assert store.status()["mode"]["mode"] == "LIVE"
@@ -354,13 +384,14 @@ def test_empty_live_transition_is_durable_but_still_no_auto_buys(ready):
     ib.placeOrder.assert_not_called()
 
 
-def test_calibrating_routes_need_no_password_but_keep_input_types(ready, monkeypatch):
+def test_both_modes_need_no_extra_password_but_require_protocol_and_strict_types(ready, monkeypatch):
     app = FastAPI()
     app.include_router(router)
     api = TestClient(app)
     monkeypatch.delenv("MANUAL_ORDER_PASSWORD", raising=False)
-    assert api.get("/api/manual-orders").status_code == 403
-    headers = {"X-Manual-Orders": "1"}
+    assert api.get("/api/manual-orders").status_code == 409
+    assert api.get("/api/manual-orders", headers={"X-Manual-Orders": "1"}).status_code == 409
+    headers = {"X-Manual-Orders": "2"}
     response = api.get("/api/manual-orders", headers=headers)
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
@@ -368,7 +399,12 @@ def test_calibrating_routes_need_no_password_but_keep_input_types(ready, monkeyp
         "request_id": str(uuid4()), "ticker": "SPY", "remaining": "false", "allocation": "100",
     }).status_code == 422
     mode_live()
-    assert api.get("/api/manual-orders", headers=headers).status_code == 503
+    assert api.get("/api/manual-orders", headers=headers).status_code == 200
+    response = api.post("/api/manual-orders", headers=headers, json={
+        "request_id": str(uuid4()), "ticker": "SPY", "allocation": "100",
+    })
+    assert response.status_code == 200
+    assert response.json()["state"] == "quote_requested"
 
 
 def test_stale_command_heartbeat_does_not_expire_protective_authority(ready):
@@ -394,7 +430,7 @@ def test_equity_minus_gross_caps_cash_inflated_by_unsettled_external_purchase(re
     assert worker.broker_snapshot(ib, "TEST")[1] == 100000
 
 
-def test_live_cannot_complete_with_orphan_bot_stop_on_flat_position(ready):
+def test_live_default_does_not_touch_orphan_protection_on_existing_manual_position(ready):
     claim()
     ib = broker(0)
     trade = protective(ib)
@@ -402,16 +438,19 @@ def test_live_cannot_complete_with_orphan_bot_stop_on_flat_position(ready):
     rid = str(uuid4())
     store.request_mode(rid, "LIVE")
     management.process(ib, MagicMock())
-    store.confirm_mode(rid, "ENABLE AUTOMATIC EXITS")
+    store.confirm_mode(rid, "NEW PURCHASES LIVE")
     management.process(ib, MagicMock())
-    assert store.status()["transitions"][0]["state"] == "blocked"
-    assert store.status()["mode"]["mode"] == "CALIBRATING"
+    assert store.status()["transitions"][0]["state"] == "applied"
+    assert store.status()["mode"]["mode"] == "LIVE"
+    assert store.blocked_tickers() == {"XYZ"}
     ib.cancelOrder.assert_not_called()
     ib.placeOrder.assert_not_called()
 
 
 def test_real_adoption_primitives_use_fill_cost_age_and_registered_oca(ready, monkeypatch):
-    request_id = claim()
+    request_id = claim(managed=True)
+    with store.transaction() as conn:
+        conn.execute("UPDATE ui_management SET managed=0 WHERE ticker='XYZ'")
     ib, client = broker(), MagicMock()
     # Broker averageCost is deliberately wrong: acquisition fills are the basis.
     ib.reqPositions.return_value[0].avgCost = 180
@@ -443,12 +482,11 @@ def test_real_adoption_primitives_use_fill_cost_age_and_registered_oca(ready, mo
     assert active[0].order.ocaGroup == active[1].order.ocaGroup
     assert active[0].order.transmit is False
     assert active[1].order.transmit is True
-    # Direct adoption prepares protection; only the enclosing verified mode
-    # completion may change management authority.
+    # Preparing protection does not itself activate management before confirmation.
     assert "XYZ" in store.blocked_tickers()
 
 
-def test_partial_fill_already_in_confirmed_scope_can_cancel_remaining_protection(ready):
+def test_partial_fill_already_in_explicit_scope_can_cancel_remaining_protection(ready):
     claim(managed=True)
     mode_live()
     ib = broker(8)
@@ -460,32 +498,28 @@ def test_partial_fill_already_in_confirmed_scope_can_cancel_remaining_protection
         ib.reqAllOpenOrders.return_value = []
         ib.openTrades.return_value = []
     ib.cancelOrder.side_effect = cancel
-    rid = str(uuid4())
-    store.request_mode(rid, "CALIBRATING")
-    management.process(ib, MagicMock())
-    assert store.status()["transitions"][0]["scope"][0]["orders"][0]["filled"] == 2
-    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
-    management.process(ib, MagicMock())
-    assert store.status()["transitions"][0]["state"] == "applied"
+    scope = management.snapshot(ib)
+    assert scope[0]["orders"][0]["filled"] == 2
+    management.cancel_scope(ib, scope)
+    assert store.status()["mode"]["mode"] == "LIVE"
     ib.cancelOrder.assert_called_once()
 
 
-def test_missing_cancel_acknowledgement_never_completes_mode(ready, monkeypatch):
+def test_missing_cancel_acknowledgement_never_completes_explicit_cancellation(ready, monkeypatch):
     claim(managed=True)
     mode_live()
     ib = broker()
     trade = protective(ib)
     register(trade)
-    rid = str(uuid4())
-    store.request_mode(rid, "CALIBRATING")
-    management.process(ib, MagicMock())
-    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
+    scope = management.snapshot(ib)
     ticks = iter([0, 11])
     monkeypatch.setattr(management.time, "monotonic", lambda: next(ticks))
-    management.process(ib, MagicMock())
-    assert store.status()["transitions"][0]["state"] == "blocked"
+    with pytest.raises(store.ManualOrderError, match="not acknowledged"):
+        management.cancel_scope(ib, scope)
     assert store.status()["mode"]["mode"] == "LIVE"
-    assert store.blocked_tickers() == {"XYZ"}
+    ib.placeOrder.assert_not_called()
+    with store.transaction(read_only=True) as conn:
+        assert conn.execute("SELECT * FROM ui_order_outcomes").fetchall() == []
 
 
 def test_ui_monitor_never_scales_sells_rotates_or_repairs_in_calibrating(ready):
@@ -559,6 +593,7 @@ def submitted_manual_order(ready):
     with store.transaction() as conn:
         conn.execute("INSERT INTO manual_ownership VALUES('XYZ','TEST',10,?)", (rid,))
         conn.execute("INSERT INTO ui_management(ticker) VALUES('XYZ')")
+        conn.execute("INSERT INTO position_policy VALUES('XYZ','MANUAL','MANUAL')")
     return rid, plan
 
 
@@ -726,11 +761,15 @@ def test_cancelled_buy_cannot_erase_previously_confirmed_fills(submitted_manual_
     assert result["filled"] == 3
 
 
-def test_live_partial_ioc_reaches_real_protection_adoption(submitted_manual_order, monkeypatch):
-    rid, _ = submitted_manual_order
-    mode_live()
+def test_bot_policy_partial_ioc_is_protected_even_in_calibrating_mode(submitted_manual_order, monkeypatch):
+    rid, plan = submitted_manual_order
+    plan.update(mode="LIVE", management_policy="BOT")
+    store.update(rid, "working", plan=json.dumps(plan))
+    with store.transaction() as conn:
+        conn.execute("UPDATE position_policy SET management_policy='BOT' WHERE ticker='XYZ'")
     ib, _ = completed_buy(rid, 3, [1, 2])
     client = MagicMock()
+    client.rpc.return_value.execute.return_value.data = True
     client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
     monkeypatch.setattr(worker, "executable_quote", lambda *a: (
         Stock("XYZ", "SMART", "USD", conId=10), 10100))
@@ -747,11 +786,14 @@ def test_live_partial_ioc_reaches_real_protection_adoption(submitted_manual_orde
     ib.placeOrder.side_effect = place
     instance = worker.ManualOrderWorker(ib, lambda: client)
     instance.reconcile()
+    instance.book_terminal(client)
     instance.manage_live(client)
     assert store.status()["orders"][0]["state"] == "cancelled"
     assert not store.blocked_tickers()
     assert len(active) == 2
     assert all(t.order.action == "SELL" and t.order.totalQuantity == 3 for t in active)
     assert {t.order.orderType for t in active} == {"STP", "TRAIL"}
+    assert store.status()["mode"]["mode"] == "CALIBRATING"
+    assert store.status()["orders"][0]["booked"] == 1
     with store.transaction(read_only=True) as conn:
         store.require_stable(conn)  # Terminal outcome also releases the command queue.

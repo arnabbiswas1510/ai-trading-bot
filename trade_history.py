@@ -75,6 +75,8 @@ def insert_trade_history(client, trade_log: dict):
 #   entry_ai_grade       the AI letter grade A/B/C/D the rating mapped to
 #   entry_final_score    quality_score + the AI grade bonus, the value slots rank on
 _ENTRY_PROVENANCE_KEYS = (
+    "entry_origin",
+    "management_policy",
     "entry_quality_score",
     "entry_ai_rating",
     "entry_ai_grade",

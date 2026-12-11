@@ -4,11 +4,12 @@
 - **Status:** **Superseded in part** by
   [`2026-09-10_lot-basis-and-broker-aware-cooling-off.md`](2026-09-10_lot-basis-and-broker-aware-cooling-off.md)
   and [`2026-12-11_operator-orders-and-management-modes.md`](2026-12-11_operator-orders-and-management-modes.md)
+  with fixed-purchase management in [`2026-12-11_standalone-manual-trading.md`](2026-12-11_standalone-manual-trading.md)
 
 > 2026-12-11: Case 2's automatic import of unknown broker positions is retired.
-> Unknown holdings are quarantined. UI takeover instead requires explicit scope
-> confirmation and actual acquisition fills; the historical Case 2 references
-> below are not current import behavior.
+> Unknown holdings are quarantined. UI purchases receive fixed management at
+> purchase time, using actual acquisition fills; later mode changes do not transfer
+> ownership. The historical Case 2 references below are not current import behavior.
 
 > **⚠️ Erratum (2026-09-10) — the NTRA premise below is backwards. Do not cite
 > the cost-basis reasoning or any NTRA figure on this page.**

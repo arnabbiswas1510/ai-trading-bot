@@ -164,6 +164,8 @@ def _place_buy(
     ib.qualifyContracts(contract)
 
     order = Order()
+    from uuid import uuid4
+    order.orderRef = f"operator-entry:{uuid4().hex}"
     order.action        = "BUY"
     order.orderType     = "LMT"
     order.totalQuantity = shares
@@ -229,6 +231,8 @@ def _place_buy(
             "stop_loss_pct": pos_stop_loss_pct,
             "buy_reason": buy_reason,
             "buy_source": "daily_triggers",
+            "entry_origin": "MANUAL",
+            "management_policy": "BOT",
             "hwm_date":   datetime.datetime.now(tz).date().isoformat(),
             "highest_unrealized_pct": 0.0,
             # ── Entry conviction snapshot (all 5-component scores) ──────────────

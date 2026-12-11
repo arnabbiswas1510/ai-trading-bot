@@ -22,7 +22,6 @@ import BreakoutsView from './components/BreakoutsView';
 import ReturnsView from './components/ReturnsView';
 import TradingControl from './components/TradingControl';
 import CalibrationDashboard from './components/CalibrationDashboard';
-import ManualOrders from './components/ManualOrders';
 
 /**
  * Turn a failed API response into a message that says what is actually wrong.
@@ -166,7 +165,6 @@ export default function App() {
   };
 
   const renderView = () => {
-    if (currentView === 'manual') return <ManualOrders />;
     if (currentView === 'calibration') return <CalibrationDashboard />;
     if (dataLoading) {
       return (
@@ -207,8 +205,8 @@ export default function App() {
           <>
           {portfolioData?.summary?.manual_position_count > 0 && <p role="note">
             Account totals include {portfolioData.summary.manual_position_count} manual holding(s).
-            They are shown in Manual purchases, not the bot positions below. Check their management mode
-            and any pending transition there; CALIBRATING holdings have no bot exit protection.
+            They are shown on <a href="/manual">Manual trading</a>, not the bot positions below.
+            Their purchase-time management stays fixed; manually managed holdings have no bot exit protection.
           </p>}
           <DashboardView 
             data={portfolioData} 
@@ -259,10 +257,7 @@ export default function App() {
         
         <ul className="nav-menu">
           <li>
-            <button type="button" className={`nav-item ${currentView === 'manual' ? 'active' : ''}`}
-              onClick={() => setCurrentView('manual')} aria-current={currentView === 'manual' ? 'page' : undefined}>
-              <TrendingUp /><span>Manual purchases</span>
-            </button>
+            <a className="nav-item" href="/manual"><TrendingUp /><span>Manual trading</span></a>
           </li>
           <li>
             <button
@@ -367,7 +362,7 @@ export default function App() {
       <main className="main-content">
         <header style={{ marginBottom: '1.5rem' }}>
           <h1 style={{ fontSize: '2.2rem', fontFamily: 'var(--font-display)', textTransform: 'capitalize', letterSpacing: '-0.03em' }}>
-            {currentView === 'manual' ? 'Manual purchases' : currentView}
+            {currentView}
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
             {currentView === 'dashboard' && "Real portfolio monitoring. New entries follow the trading switch; existing positions retain protective management."}
@@ -381,7 +376,7 @@ export default function App() {
           </p>
         </header>
 
-        {currentView !== 'manual' && <TradingControl />}
+        <TradingControl />
         {renderView()}
       </main>
     </div>

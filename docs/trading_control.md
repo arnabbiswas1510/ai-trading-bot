@@ -5,15 +5,13 @@ when portfolio data cannot load.
 
 **Disable new real buys** selects protect-only operation for the automated
 strategy and legacy CLI buy tools, with no discretionary replacement rotations.
-The separately confirmed **Manual purchases** tab requires this switch OFF
-and its own purchase confirmation. Existing bot-managed holdings retain stop
-management and protective exits; CALIBRATING UI holdings do not.
-That tab loads without an additional credential in CALIBRATING. LIVE access,
-entering LIVE and incomplete management transitions require its server-configured
-`MANUAL_ORDER_PASSWORD`, not this panel's token. Cloudflare/dashboard access is
-the CALIBRATING trust boundary; validations are not authentication. See
-[manual setup](manual_trading.md) and
-`decisions/2026-12-11_live-only-manual-purchase-password.md` for why.
+The separately confirmed standalone **Manual trading** site works with this switch
+ON or OFF and requires its own real-order confirmations. It does not show this
+panel or change saved permission. Existing bot-managed holdings retain protection;
+purchases made under CALIBRATING remain manually managed after later mode changes.
+Both manual modes rely on existing HTTPS/Cloudflare site protection with no
+additional password. See [manual setup](manual_trading.md) and
+`decisions/2026-12-11_standalone-manual-trading.md` for why.
 
 **Enable new real buys** permits the normal strategy and safety checks to submit
 real orders. It does not force a buy, change strategy thresholds or start a new
@@ -106,16 +104,20 @@ See `decisions/2026-10-01_dashboard-live-entry-control.md` for why.
 # UI-origin holdings: separate management authority
 
 Automated entry permission does not authorize an operator purchase or select
-position management mode. Manual orders require that permission OFF and their
-own authenticated quote confirmation. CALIBRATING/LIVE management applies only
-to UI-origin holdings, independently of research calibration. Pending mode
-changes and unmanaged UI holdings block automated entries, without rewriting
-the saved permission. After takeover the operator can enable entries separately.
+purchase management. Manual orders require their own explicit quote confirmation
+but not a particular entry-switch setting. CALIBRATING/LIVE selects fixed management
+for NEW UI purchases only, independently of research calibration. Pending requests,
+unresolved legacy transitions and retained purchase cash reservations block
+automated entries without rewriting saved permission. Existing holdings are never
+transferred by a mode change.
 
 The permission reservation now uses a shared operation file lock so entry checks,
 mode changes and sell writes serialize while durable order identities commit.
 Loss of the **ownership store or verified ownership authority** blocks broker writes,
 including stop repair; loss of entry permission alone still never authorizes or
 disables a protective exit. Existing broker-held orders are not cancelled on
-startup. See [manual trading](manual_trading.md) and
-`decisions/2026-12-11_operator-orders-and-management-modes.md` for why.
+startup. The narrowly scoped exception is replacement of previously previewed
+protection after a locally proven terminal manual sale; that recovery does not
+wait for cloud accounting or authorize any other trading.
+See [manual trading](manual_trading.md) and
+`decisions/2026-12-11_standalone-manual-trading.md` for why.

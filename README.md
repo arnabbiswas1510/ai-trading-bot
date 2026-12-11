@@ -951,31 +951,37 @@ loss. Backtested performance is not indicative of future results, and every back
 this repository carries documented limitations — see `benchmark_data/README.md` for the
 survivorship and look-ahead biases affecting the screener-passing universe. Nothing here is
 financial advice. You are responsible for every order this system places on your behalf.
-# Operator purchases and management modes
+# Standalone manual trading
 
-The **Manual purchases** tab accepts operator-chosen USD stock/ETF allocations
-and a remaining-own-cash ticker, one separately previewed/confirmed order at a
-time. Automated buying must be OFF. **CALIBRATING** leaves UI holdings manual;
-**LIVE** takes over existing UI holdings after explicit confirmation and broker-
-verified protection. Returning to CALIBRATING requires confirmation to cancel
-only their registered bot protective orders. Pending/blocked is not complete.
-Neither mode nor research calibration completion enables automated buying.
+Open **https://trading.abiswas.us/manual** for independently loaded **Buy / Sell**
+screens, fresh conservative available cash before ticker entry, and all account
+holdings. Purchases use a USD allocation or remaining settled cash; sales use
+whole-share quantities, including bot-origin holdings. Every order requires a
+fresh preview and explicit real-money confirmation. The web has no broker access.
 
-CALIBRATING opens without an extra password. Enter a symbol and dollar cap (or
-remaining cash), choose **Review order**, then personally confirm the quoted
-account, shares and cost. **Manage position mode** contains takeover/cancellation
-controls. LIVE access, entering LIVE and incomplete transitions require the
-server's `MANUAL_ORDER_PASSWORD`; a missing password locks LIVE, not CALIBRATING.
-Set it privately in the host `.env` and recreate the web container; no password
-is included in the patch or set on production by it. Anyone with dashboard
-access can confirm CALIBRATING orders, so keep Cloudflare Access and restrict
-direct backend access. Validation is not authentication. See
-`decisions/2026-12-11_live-only-manual-purchase-password.md` for why.
+**LIVE warns that new purchases receive automatic management; CALIBRATING
+purchases remain manually managed with no automatic exits.** Both place real
+orders. Management is fixed per purchase: changing mode never transfers existing
+holdings or cancels their protection. Supabase records entry origin, management
+policy and manual sale origin separately.
 
-Deploy schema-first with matching web/executor images and preserve the shared
-control volume. The executor image includes all manual-order modules and validates
-their imports and exchange-calendar dependency during the build. The Manual
-purchases page does not display the separate automated-entry token panel;
-that control remains on Dashboard and other pages.
-See [operator setup, order lifecycle and recovery](docs/manual_trading.md)
-and [decision](decisions/2026-12-11_operator-orders-and-management-modes.md).
+No additional password is required. Existing HTTPS/Cloudflare access is the trust
+boundary: anyone with site access can confirm trades, so restrict direct backend
+access. The separate automated-entry token panel remains on Dashboard, not here.
+Manual orders work with automated entry permission ON or OFF; pending requests
+and retained cash reservations safely fence competing automated entries without
+toggling permission.
+
+Sales cancel only explicitly previewed, durably identified bot protection and
+restore it for confirmed bot-managed remainders. Unknown or external orders require
+IBKR reconciliation. Whole-share IOC limits may fill partly or not at all; unknown
+outcomes never auto-resubmit. Accounting and recovery are durable, not globally
+atomic with IBKR.
+
+Apply the original ownership migration if missing, then
+`migrations/20261211_standalone_manual_trading.sql` to live Supabase. Deploy matching
+protocol-2 web/executor images and preserve the shared control volume; unresolved
+legacy handovers/orders require reconciliation. No production changes or real
+orders are performed while authoring this patch.
+See [setup, lifecycle and recovery](docs/manual_trading.md) and
+`decisions/2026-12-11_standalone-manual-trading.md` for why.

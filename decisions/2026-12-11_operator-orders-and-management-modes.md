@@ -1,13 +1,14 @@
 # Operator-confirmed purchases and reversible UI position management
 
 Date: 2026-12-11
-Status: Superseded in part by [LIVE-only manual-purchase password](2026-12-11_live-only-manual-purchase-password.md)
+Status: Superseded in part by [standalone fixed-policy manual trading](2026-12-11_standalone-manual-trading.md)
 
-> 2026-12-11: The all-mode authenticated request/token requirement below is
-> superseded. CALIBRATING uses dashboard access and same-origin request checks;
-> LIVE, entering LIVE and incomplete transitions require a configured password.
-> Explicit purchase/cancellation confirmations and all execution, ownership and
-> management rules remain accepted. The original decision body is retained.
+> 2026-12-11: Global UI-holding takeover/cancellation, the automated-buy-OFF
+> requirement and the additional manual credential are superseded. Management is
+> fixed per purchase; mode changes affect new purchases only. `/manual` supports
+> confirmed purchases and sales under the existing site access boundary in both
+> modes. Execution, ownership and no-resubmission safeguards remain, with protocol-2
+> upgrades described in the linked decision. The original body remains historical.
 
 ## Context
 

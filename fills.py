@@ -74,6 +74,14 @@ def _fill_sink_failure(sink: str, ticker: str, error: Exception) -> None:
         pass
 
 
+def order_origin(reference):
+    if isinstance(reference, str) and reference.startswith(("manual:", "operator-entry:", "operator-exit:")):
+        return "MANUAL"
+    if isinstance(reference, str) and reference.startswith(("ui-protect:", "bot-entry:")):
+        return "AUTOMATED"
+    return None
+
+
 def persist_fill(client: Client, fill) -> bool:
     """
     Upsert one IBKR fill into `ibkr_fills`. Returns True if the row was written.
@@ -103,11 +111,17 @@ def persist_fill(client: Client, fill) -> bool:
         "order_id":   execution.orderId,
         "account_id": execution.acctNumber,
     }
+    ref = getattr(execution, "orderRef", "")
+    origin = order_origin(ref)
+    if origin is not None:
+        payload["order_origin"] = origin
     commission = extract_fill_commission(fill)
     if commission is not None:
         payload["commission"] = commission
 
     client.table("ibkr_fills").upsert(payload, on_conflict="exec_id").execute()
+    if commission is not None:
+        client.rpc("sync_manual_commission", {"p_exec_id": exec_id, "p_commission": commission}).execute()
     return True
 
 
@@ -125,6 +139,9 @@ def update_fill_commission(client: Client, exec_id: str, commission: float) -> b
     client.table("ibkr_fills") \
         .update({"commission": round(float(commission), 4)}) \
         .eq("exec_id", exec_id).execute()
+    client.rpc("sync_manual_commission", {
+        "p_exec_id": exec_id, "p_commission": round(float(commission), 4)
+    }).execute()
     return True
 
 

@@ -173,7 +173,7 @@ def cancel_confirmed_sells(ib, account, ticker):
 
 
 @guarded_sell
-def submit_sell_orders(ib, contract, orders, account):
+def submit_sell_orders(ib, contract, orders, account, *, origin="AUTOMATED"):
     """Authorize one sell or a staged OCA pair against fresh broker inventory."""
     from manual_orders import require_bot_owned, ManualOrderError
     try:
@@ -220,12 +220,21 @@ def submit_sell_orders(ib, contract, orders, account):
             # Stage every sibling before the final transmission. A marketable
             # first leg must not fill before its cancelling sibling exists.
             order.transmit = index == len(orders) - 1
-            from manual_orders import owned_tickers, transaction
-            if contract.symbol in owned_tickers():
-                from uuid import uuid4
-                order.orderRef = f"ui-protect:{uuid4().hex}"
-                order.orderId = ib.client.getReqId()
-                with transaction() as conn:
+            from manual_orders import transaction
+            from uuid import uuid4
+            with transaction() as conn:
+                registered = conn.execute("SELECT * FROM ui_protection WHERE ref=?", (order.orderRef,)).fetchone()
+                if registered:
+                    if (registered["ticker"], registered["account"], registered["con_id"],
+                            registered["order_id"], registered["client_id"], registered["order_type"]) != (
+                            contract.symbol, account, contract.conId, order.orderId, ib.client.clientId, order.orderType):
+                        raise BrokerPositionError("Registered protection identity changed.")
+                else:
+                    if origin not in {"AUTOMATED", "MANUAL"}:
+                        raise BrokerPositionError("Unknown sell order origin.")
+                    prefix = "operator-exit" if origin == "MANUAL" else "ui-protect"
+                    order.orderRef = f"{prefix}:{uuid4().hex}"
+                    order.orderId = ib.client.getReqId()
                     conn.execute("INSERT INTO ui_protection VALUES(?,?,?,?,?,?,?)",
                                  (order.orderRef, contract.symbol, account, contract.conId,
                                   order.orderId, ib.client.clientId, order.orderType))

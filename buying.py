@@ -9,6 +9,7 @@ so it is read AND written as ``ea._schema_alert_sent`` (definition stays in
 execution_agent) instead of a local ``global``.
 """
 from zoneinfo import ZoneInfo
+from uuid import uuid4
 from ib_insync import IB, Stock, MarketOrder
 
 from execution_agent_ref import ea
@@ -650,6 +651,7 @@ def run_market_open_buys(ib: IB):
             # Note: contract already qualified above
             # 1. Market Order Entry
             order = MarketOrder('BUY', shares)
+            order.orderRef = f"bot-entry:{uuid4().hex}"
             order.tif = 'DAY'   # explicit DAY prevents IBKR error 10349 (preset TIF warning)
             order.account = ea.get_ibkr_account(ib)
             
@@ -738,6 +740,8 @@ def run_market_open_buys(ib: IB):
                 "buy_price":  fill_price,
                 "buy_reason": f"CANSLIM Breakout [daily_triggers]: Vol Surge {trigger['volume_surge']}x",
                 "buy_source": buy_source,
+                "entry_origin": "AUTOMATED",
+                "management_policy": "BOT",
                 "stop_loss_pct": pos_stop_loss_pct,
                 "hwm_date":   ea.datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat(),
                 "highest_unrealized_pct": 0.0,

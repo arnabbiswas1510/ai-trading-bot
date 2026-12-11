@@ -1,6 +1,6 @@
-"""Execution-agent-only adapter for explicitly confirmed, cash-funded limit buys."""
+"""Execution-agent-only adapter for confirmed real purchases and sales."""
 from datetime import datetime, timezone, timedelta
-from decimal import Decimal, ROUND_CEILING
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import json
 import math
 import os
@@ -70,12 +70,37 @@ def restore_ownership(client):
     if capability != [{"version": store.PROTOCOL}]:
         raise store.ManualOrderError("Manual schema/service-role capability unavailable; apply migration first.")
     rows = client.table("manual_position_ownership").select(
-        "ticker,account_id,con_id,request_id"
+        "ticker,account_id,con_id,request_id,management_policy,entry_origin"
     ).execute().data
     if not isinstance(rows, list):
         raise store.ManualOrderError("Manual ownership schema unavailable.")
-    with store.transaction() as conn:
-        for row in rows:
+    with store.transaction(read_only=True) as conn:
+        if store.owned_tickers(conn) - {r["ticker"] for r in rows}:
+            raise store.ManualOrderError("A local ownership claim is missing from Supabase; reconcile instead of assuming authority.")
+        if store.pending_mode(conn):
+            raise store.ManualOrderError("Legacy handover unresolved. Reconcile ownership before enabling the new site.")
+        if conn.execute("SELECT 1 FROM manual_orders WHERE protocol<2 AND state IN "
+                        "('submitting','working','partial','unknown')").fetchone():
+            raise store.ManualOrderError("Legacy order outcome unresolved. Reconcile it before upgrading ownership.")
+    for row in rows:
+        policy = row.get("management_policy")
+        if policy is None:
+            with store.transaction(read_only=True) as conn:
+                old = conn.execute("SELECT * FROM manual_ownership WHERE ticker=?", (row["ticker"],)).fetchone()
+                state = conn.execute("SELECT managed FROM ui_management WHERE ticker=?", (row["ticker"],)).fetchone()
+            if not old or not state or (old["account"], old["con_id"], old["request_id"]) != (
+                    row["account_id"], row["con_id"], row["request_id"]):
+                raise store.ManualOrderError("Legacy policy needs the original ownership volume; never infer it from current mode.")
+            policy = "BOT" if state["managed"] else "MANUAL"
+            client.table("manual_position_ownership").update({"management_policy": policy}).eq(
+                "ticker", row["ticker"]).is_("management_policy", "null").execute()
+            verified = client.table("manual_position_ownership").select("management_policy").eq(
+                "ticker", row["ticker"]).execute().data
+            if verified != [{"management_policy": policy}]:
+                raise store.ManualOrderError("Legacy ownership upgrade could not be verified.")
+        if policy not in ("BOT", "MANUAL") or row.get("entry_origin") != "MANUAL":
+            raise store.ManualOrderError("Invalid cloud ownership policy.")
+        with store.transaction() as conn:
             old = conn.execute("SELECT * FROM manual_ownership WHERE ticker=?", (row["ticker"],)).fetchone()
             values = (row["account_id"], row["con_id"], row["request_id"])
             if old and (old["account"], old["con_id"], old["request_id"]) != values:
@@ -83,6 +108,10 @@ def restore_ownership(client):
             conn.execute("INSERT OR IGNORE INTO manual_ownership VALUES(?,?,?,?)",
                          (row["ticker"], *values))
             conn.execute("INSERT OR IGNORE INTO ui_management(ticker) VALUES(?)", (row["ticker"],))
+            existing = conn.execute("SELECT * FROM position_policy WHERE ticker=?", (row["ticker"],)).fetchone()
+            if existing and existing["management_policy"] != policy:
+                raise store.ManualOrderError("Fixed management policy conflict.")
+            conn.execute("INSERT OR IGNORE INTO position_policy VALUES(?,?,'MANUAL')", (row["ticker"], policy))
     store.ownership_verified(True)
     store.service_status("Ownership verified by compatible execution agent.", ready=True)
     return rows
@@ -129,18 +158,17 @@ def broker_snapshot(ib, selected):
     if any(number(v.value) < 0 for v in values
            if v.account == selected and v.tag == "CashBalance" and v.currency != "BASE"):
         raise store.ManualOrderError("Negative currency cash balance: manual buying blocked.")
-    if cash <= 0:
-        raise store.ManualOrderError("No positive settled, nonborrowed USD cash available.")
-    return positions, int(cash * 100)
+    return positions, max(0, int(cash * 100))
 
 
 def held_reservations(conn, now=None):
     """Keep debits through two completed trading sessions, even if cash tags lag."""
     now = now or datetime.now(timezone.utc)
     total = 0
-    rows = conn.execute("SELECT * FROM manual_orders WHERE order_id IS NOT NULL").fetchall()
+    rows = conn.execute("SELECT * FROM manual_orders WHERE action='BUY' AND order_id IS NOT NULL").fetchall()
     for row in rows:
         if row["state"] == "cancelled" and row["filled"] == 0:
+            conn.execute("UPDATE manual_orders SET cash_reserved=0 WHERE id=?", (row["id"],))
             continue
         release = False
         if row["terminal_at"] and row["state"] in ("filled", "cancelled"):
@@ -155,10 +183,11 @@ def held_reservations(conn, now=None):
             release = completed >= 2
         if not release:
             total += json.loads(row["plan"])["reserved_cents"]
+        conn.execute("UPDATE manual_orders SET cash_reserved=? WHERE id=?", (int(not release), row["id"]))
     return total
 
 
-def executable_quote(ib, ticker):
+def executable_quote(ib, ticker, side="BUY"):
     contracts = ib.qualifyContracts(Stock(ticker, "SMART", "USD"))
     if len(contracts) != 1:
         raise store.ManualOrderError("Symbol did not resolve to exactly one stock/ETF contract.")
@@ -182,7 +211,8 @@ def executable_quote(ib, ticker):
         bid, ask = number(quote.bid), number(quote.ask)
         if bid < 1 or ask < bid or ask / bid > Decimal("1.02"):
             raise store.ManualOrderError("Invalid, sub-dollar, or wider-than-2% bid/ask spread.")
-        limit = (ask * 100).to_integral_value(rounding=ROUND_CEILING)
+        limit = ((ask if side == "BUY" else bid) * 100).to_integral_value(
+            rounding=ROUND_CEILING if side == "BUY" else ROUND_FLOOR)
         return contract, int(limit)
     finally:
         ib.cancelMktData(contract)
@@ -202,7 +232,6 @@ def make_plan(ib, client, row):
         raise store.ManualOrderError("Ticker belongs to the bot ledger; manual purchase blocked.")
     contract, limit_cents = executable_quote(ib, row["ticker"])
     with store.transaction() as conn:
-        store.require_automation_off(conn)
         store.require_stable(conn)
         if row["ticker"] in store.owned_tickers(conn):
             raise store.ManualOrderError("Ticker already has manual ownership.")
@@ -228,6 +257,8 @@ def make_plan(ib, client, row):
         "available_cents": spendable, "expires": time.time() + 60,
         "account_hint": selected[-4:],
         "mode": mode,
+        "management_policy": "BOT" if mode == "LIVE" else "MANUAL",
+        "entry_origin": "MANUAL",
     }, contract
 
 
@@ -250,9 +281,10 @@ class ManualOrderWorker:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return
+            self.reconcile()
+            self.recover_terminal_sales()
             client = self.client_factory()
             restore_ownership(client)
-            self.reconcile()
             import position_management
             position_management.reconcile_protection(self.ib)
             position_management.process(self.ib, client)
@@ -261,13 +293,14 @@ class ManualOrderWorker:
                     "SELECT * FROM manual_orders WHERE state IN ('quote_requested','preview','confirmed') ORDER BY created")]
             for row in rows:
                 self.process(client, row)
+            self.book_terminal(client)
             detail = None
             try:
                 self.manage_live(client)
             except Exception as exc:
                 detail = ("LIVE protection NOT confirmed: " + str(exc) if isinstance(exc, store.ManualOrderError)
                           else f"LIVE protection NOT confirmed ({type(exc).__name__}); inspect IBKR and logs.")
-            self.holdings(detail=detail)
+            self.holdings(client, detail=detail)
         except Exception as exc:
             # Do not expose account values or broker exception payloads through HTTP.
             store.service_status(f"Manual worker blocked ({type(exc).__name__}); check execution-agent logs.")
@@ -285,8 +318,10 @@ class ManualOrderWorker:
             return
         submitted = False
         try:
+            from manual_sales import make_sale_plan, cancel_sale_protection
+            planner = make_sale_plan if row["action"] == "SELL" else make_plan
             if row["state"] == "quote_requested":
-                plan, _ = make_plan(self.ib, client, row)
+                plan, _ = planner(self.ib, client, row)
                 with store.transaction() as conn:
                     conn.execute("UPDATE manual_orders SET state='preview',plan=?,updated=? "
                                  "WHERE id=? AND state='quote_requested'",
@@ -295,32 +330,52 @@ class ManualOrderWorker:
             approved = json.loads(row["plan"])
             if time.time() > approved["expires"]:
                 raise store.ManualOrderError("Confirmation expired before execution; request a fresh preview.")
-            fresh, contract = make_plan(self.ib, client, row)
+            fresh, contract = planner(self.ib, client, row)
             if (fresh["account"] != approved["account"] or fresh["con_id"] != approved["con_id"]
-                    or fresh["mode"] != approved["mode"]
-                    or fresh["limit_cents"] > approved["limit_cents"]
-                    or fresh["available_cents"] < approved["reserved_cents"]):
+                    or (row["action"] == "BUY" and (
+                        fresh["mode"] != approved["mode"]
+                        or fresh["limit_cents"] > approved["limit_cents"]
+                        or fresh["available_cents"] < approved["reserved_cents"]
+                        or fresh["shares"] < approved["shares"]
+                        or fresh["fee_buffer_cents"] > approved["fee_buffer_cents"]))
+                    or (row["action"] == "SELL" and (
+                        fresh["limit_cents"] < approved["limit_cents"]
+                        or fresh["protection"] != approved["protection"]
+                        or fresh["position"] != approved["position"]
+                        or fresh["initial_shares"] != approved["initial_shares"]
+                        or fresh["management_policy"] != approved["management_policy"]))):
                 raise store.ManualOrderError("Price, account, contract or cash changed; request and confirm a new preview.")
             # Cloud ownership is durable BEFORE any broker write. A timeout is not
             # permission to retry the buy; recovery restores this claim.
             claim = {"ticker": row["ticker"], "account_id": approved["account"],
-                     "con_id": approved["con_id"], "request_id": row["id"]}
-            client.table("manual_position_ownership").insert(claim).execute()
+                     "con_id": approved["con_id"], "request_id": row["id"],
+                     "management_policy": approved["management_policy"], "entry_origin": "MANUAL"}
+            if row["action"] == "BUY":
+                client.table("manual_position_ownership").insert(claim).execute()
+            client.table("manual_order_audit").insert({
+                "request_id": row["id"], "ticker": row["ticker"], "account_id": approved["account"],
+                "action": row["action"], "order_origin": "MANUAL", "plan": approved,
+                "management_policy": approved["management_policy"], "entry_origin": approved["entry_origin"],
+            }).execute()
             order_id = self.ib.client.getReqId()
             with store.transaction() as conn:
-                store.require_automation_off(conn)
                 current = conn.execute("SELECT state FROM manual_orders WHERE id=?", (row["id"],)).fetchone()
                 if current["state"] != "confirmed":
                     raise store.ManualOrderError("Request discarded before submission.")
-                conn.execute("INSERT INTO manual_ownership VALUES(?,?,?,?)",
-                             (row["ticker"], approved["account"], approved["con_id"], row["id"]))
-                conn.execute("INSERT OR IGNORE INTO ui_management(ticker) VALUES(?)", (row["ticker"],))
+                if row["action"] == "BUY":
+                    conn.execute("INSERT INTO manual_ownership VALUES(?,?,?,?)",
+                                 (row["ticker"], approved["account"], approved["con_id"], row["id"]))
+                    conn.execute("INSERT OR IGNORE INTO ui_management(ticker) VALUES(?)", (row["ticker"],))
+                    conn.execute("INSERT INTO position_policy VALUES(?,?,'MANUAL')",
+                                 (row["ticker"], approved["management_policy"]))
                 conn.execute("UPDATE manual_orders SET state='submitting',account=?,order_id=?,updated=? WHERE id=?",
                              (approved["account"], order_id, time.time(), row["id"]))
             # Durable submitting fence survives a crash both before and after the
             # call. It is never replayed, even when broker history is unavailable.
             submitted = True
-            order = LimitOrder("BUY", approved["shares"], approved["limit_cents"] / 100,
+            if row["action"] == "SELL":
+                cancel_sale_protection(self.ib, approved)
+            order = LimitOrder(row["action"], approved["shares"], approved["limit_cents"] / 100,
                                account=approved["account"], tif="IOC", outsideRth=False,
                                orderId=order_id, orderRef=f"manual:{row['id']}")
             self.ib.placeOrder(contract, order)
@@ -346,23 +401,44 @@ class ManualOrderWorker:
             matches = [(t, completed) for t, completed in trades
                        if t.order.orderRef == ref and t.order.account == row["account"]
                        and t.contract.conId == plan["con_id"]]
-            fills = {}
+            with store.transaction(read_only=True) as conn:
+                fills = {r["exec_id"]: json.loads(r["evidence"]) for r in conn.execute(
+                    "SELECT * FROM manual_fills WHERE request_id=?", (row["id"],))}
             try:
                 candidates = list(executions) + [f for t, _ in matches for f in t.fills]
                 for fill in candidates:
                     execution = fill.execution
                     if (execution.orderRef != ref or execution.acctNumber != row["account"]
-                            or fill.contract.conId != plan["con_id"] or execution.side != "BOT"):
+                            or fill.contract.conId != plan["con_id"]
+                            or execution.side != ("BOT" if row["action"] == "BUY" else "SLD")):
                         continue
                     shares, price = number(execution.shares), number(execution.price)
                     if not execution.execId or shares <= 0 or shares != shares.to_integral_value() or price <= 0:
                         raise store.ManualOrderError("Invalid execution evidence.")
+                    evidence = {"exec_id": execution.execId, "shares": float(shares),
+                                "price": float(price), "time": execution.time.isoformat(),
+                                "commission": None}
+                    report = getattr(fill, "commissionReport", None)
+                    if report and report.execId == execution.execId and report.currency == "USD":
+                        try:
+                            evidence["commission"] = float(number(report.commission))
+                        except store.ManualOrderError:
+                            pass
                     old = fills.get(execution.execId)
-                    if old and (number(old.execution.shares), number(old.execution.price)) != (shares, price):
+                    if old and any(old[k] != evidence[k] for k in ("shares", "price", "time")):
                         raise store.ManualOrderError("Conflicting execution ID.")
-                    fills[execution.execId] = fill
-                qty = sum((float(number(f.execution.shares)) for f in fills.values()), 0.0)
-                avg = (sum(float(number(f.execution.price)) * float(number(f.execution.shares))
+                    if old and evidence["commission"] is None:
+                        evidence["commission"] = old["commission"]
+                    fills[execution.execId] = evidence
+                    with store.transaction() as conn:
+                        other = conn.execute("SELECT request_id FROM manual_fills WHERE exec_id=?", (execution.execId,)).fetchone()
+                        if other and other[0] != row["id"]:
+                            raise store.ManualOrderError("Execution already attributed to another request.")
+                        conn.execute("INSERT INTO manual_fills VALUES(?,?,?) ON CONFLICT(exec_id) "
+                                     "DO UPDATE SET evidence=excluded.evidence",
+                                     (execution.execId, row["id"], json.dumps(evidence)))
+                qty = sum((f["shares"] for f in fills.values()), 0.0)
+                avg = (sum(f["price"] * f["shares"]
                            for f in fills.values()) / qty) if qty else None
                 terminal_counts = [reported_fill_quantity(t, completed) for t, completed in matches
                                    if t.orderStatus.status in ("Filled", "Cancelled", "ApiCancelled")]
@@ -375,8 +451,8 @@ class ManualOrderWorker:
                 continue
             statuses = {t.orderStatus.status for t, _ in matches}
             values = {"filled": max(qty, row["filled"]), "avg_price": avg or row["avg_price"]}
-            if qty and avg and qty >= row["filled"]:
-                first = min(f.execution.time for f in fills.values()).isoformat()
+            if row["action"] == "BUY" and qty and avg and qty >= row["filled"]:
+                first = min(f["time"] for f in fills.values())
                 with store.transaction() as conn:
                     conn.execute("UPDATE ui_management SET first_fill=COALESCE(first_fill,?),basis=?,"
                                  "acquired_shares=?,peak=MAX(peak,?) WHERE ticker=?",
@@ -401,9 +477,11 @@ class ManualOrderWorker:
         import position_management
         with store.operation():
             with store.transaction(read_only=True) as conn:
-                if store.pending_mode(conn) or store.mode_status(conn)["mode"] != "LIVE":
+                if store.pending_mode(conn):
                     return
-                waiting = {r[0] for r in conn.execute("SELECT ticker FROM ui_management WHERE managed=0")}
+                waiting = {r[0] for r in conn.execute(
+                    "SELECT m.ticker FROM ui_management m JOIN position_policy p USING(ticker) "
+                    "WHERE m.managed=0 AND p.management_policy='BOT'")}
             if not waiting:
                 return
             for item in position_management.snapshot(self.ib):
@@ -413,36 +491,102 @@ class ManualOrderWorker:
                 with store.transaction() as conn:
                     conn.execute("UPDATE ui_management SET managed=1 WHERE ticker=?", (item["ticker"],))
 
-    def holdings(self, detail=None):
+    @store.guarded_sell
+    def recover_terminal_sales(self):
+        """Restore explicitly replaced protection even while Supabase is down."""
+        from manual_sales import restore_sale_protection
+        with store.transaction(read_only=True) as conn:
+            rows = [dict(r) for r in conn.execute(
+                "SELECT * FROM manual_orders WHERE action='SELL' AND protocol=2 AND order_id IS NOT NULL "
+                "AND state IN ('filled','cancelled') AND booked=0")]
+        for row in rows:
+            restore_sale_protection(self.ib, row, json.loads(row["plan"]))
+
+    @store.guarded_sell
+    def book_terminal(self, client):
+        from manual_sales import restore_sale_protection
+        with store.transaction(read_only=True) as conn:
+            rows = [dict(r) for r in conn.execute(
+                "SELECT * FROM manual_orders WHERE protocol=2 AND order_id IS NOT NULL "
+                "AND state IN ('filled','cancelled') AND booked=0")]
+        for row in rows:
+            plan = json.loads(row["plan"])
+            # Protection must not wait for a cloud accounting response.
+            if row["action"] == "SELL":
+                restore_sale_protection(self.ib, row, plan)
+            with store.transaction(read_only=True) as conn:
+                evidence = [json.loads(r[0]) for r in conn.execute(
+                    "SELECT evidence FROM manual_fills WHERE request_id=?", (row["id"],))]
+            if sum(f["shares"] for f in evidence) != row["filled"]:
+                raise store.ManualOrderError("Durable fill evidence incomplete; accounting remains fenced.")
+            result = client.rpc("apply_manual_order", {"p": {
+                "request_id": row["id"], "state": row["state"], "filled": row["filled"],
+                "average_price": row["avg_price"], "executions": evidence,
+                "first_fill": min((f["time"] for f in evidence), default=None),
+                "last_fill": max((f["time"] for f in evidence), default=None),
+                "commission": sum(f["commission"] for f in evidence) if evidence and all(
+                    f["commission"] is not None for f in evidence) else None,
+            }}).execute()
+            if result.data is not True:
+                raise store.ManualOrderError("Accounting commit not acknowledged; safe idempotent retry required.")
+            if row["action"] == "SELL":
+                if row["filled"]:
+                    client.table("exit_requests").update({
+                        "status": "CANCELLED", "note": "Explicit manual sale; review remaining inventory"
+                    }).eq("ticker", row["ticker"]).in_("status", ["PENDING", "PLACED"]).execute()
+            store.update(row["id"], row["state"], row["detail"], booked=1)
+
+    def holdings(self, client, detail=None):
+        from manual_sales import ledger_position, sale_inventory
         with store.transaction() as conn:
             claims = [dict(r) for r in conn.execute("SELECT * FROM manual_ownership")]
-        if not claims:
-            store.service_status("Ready. Manual buying requires automated entries OFF.", [], ready=True)
-            return
         selected = account(self.ib)
         positions = require_no_short_positions(self.ib, selected)
         marks = {p.contract.conId: p for p in self.ib.portfolio(selected)}
         holdings = []
-        for claim in claims:
-            if claim["account"] != selected:
-                raise store.ManualOrderError("Configured account differs from persistent manual ownership.")
-            position = next((p for p in positions if p.contract.conId == claim["con_id"]), None)
-            qty = position.position if position else 0
-            mark = marks.get(claim["con_id"])
+        if any(claim["account"] != selected for claim in claims):
+            raise store.ManualOrderError("Configured account differs from persistent manual ownership.")
+        for position in positions:
+            if position.position <= 0:
+                continue
+            ticker = position.contract.symbol
+            qty = position.position
+            recorded = ledger_position(client, ticker)
+            with store.transaction(read_only=True) as conn:
+                policy = conn.execute("SELECT * FROM position_policy WHERE ticker=?", (ticker,)).fetchone()
+            management = policy["management_policy"] if policy else (
+                recorded.get("management_policy") or "BOT" if recorded else "MANUAL")
+            mark = marks.get(position.contract.conId)
             valid = mark and mark.position == qty and math.isfinite(mark.marketPrice) and mark.marketPrice > 0
+            available_to_sell, sell_error = 0, None
+            try:
+                available_position, _ = sale_inventory(self.ib, selected, ticker)
+                available_to_sell = int(available_position.position)
+            except store.ManualOrderError as exc:
+                sell_error = str(exc)
             holdings.append({
-                "ticker": claim["ticker"], "shares": qty,
+                "ticker": ticker, "shares": qty,
+                "available_to_sell": available_to_sell, "sell_blocked_reason": sell_error,
+                "entry_origin": policy["order_origin"] if policy else (recorded.get("entry_origin") or "LEGACY UNKNOWN" if recorded else "EXTERNAL UNKNOWN"),
                 "buy_price": position.avgCost if position else None,
                 "current_price": mark.marketPrice if valid else None,
                 "market_value": mark.marketValue if valid else None,
                 "unrealized_pnl": mark.unrealizedPNL if valid else None,
                 "price_source": "IBKR" if valid else "UNAVAILABLE",
                 "ibkr_synced_at": datetime.now(timezone.utc).isoformat(),
-                "management": "MANUAL / TRANSITION" if claim["ticker"] in store.blocked_tickers() else "AUTOMATIC",
+                "management": management,
             })
             if valid:
                 with store.transaction() as conn:
                     conn.execute("UPDATE ui_management SET peak=MAX(peak,?) WHERE ticker=?",
-                                 (mark.marketPrice, claim["ticker"]))
-        store.service_status(detail or "UI holdings shown below. Pending mode changes are not completed transitions.",
-                             holdings, ready=True)
+                                 (mark.marketPrice, ticker))
+        cash = {"available_cents": None, "as_of": time.time(), "source": "IBKR",
+                "account_hint": selected[-4:], "error": None}
+        try:
+            _, available = broker_snapshot(self.ib, selected)
+            with store.transaction(read_only=True) as conn:
+                cash["available_cents"] = max(0, available - held_reservations(conn))
+        except store.ManualOrderError as exc:
+            cash["error"] = str(exc)
+        store.service_status(detail or "Ready. Management is fixed at purchase; mode changes affect new purchases only.",
+                             holdings, ready=True, cash=cash)
