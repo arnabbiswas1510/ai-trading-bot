@@ -125,8 +125,8 @@
     "semantic_hash": ""
   },
   "frontend/vite.config.js": {
-    "mtime": 1785202226.77112,
-    "ast_hash": "e57f5695b64572a3a3100aa9f8d1b698",
+    "mtime": 1797008564.9262784,
+    "ast_hash": "93ad090c4db9dc715fd36e1616e217cc",
     "semantic_hash": ""
   },
   "migrations/20260624_twr_schema.sql": {
@@ -285,8 +285,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797005744.4928427,
-    "ast_hash": "3df3e75ae59d0818427b9229d9757c24",
+    "mtime": 1797008796.0488572,
+    "ast_hash": "a8733db5d0f0cac7a4d9d46c0122618a",
     "semantic_hash": ""
   },
   "backend/requirements.txt": {
@@ -300,13 +300,13 @@
     "semantic_hash": ""
   },
   "docs/buy_logic.md": {
-    "mtime": 1797005744.454985,
-    "ast_hash": "fd86bed8c63c1830339bfb12afb6a9cc",
+    "mtime": 1797008796.0287864,
+    "ast_hash": "b48c8d54607b429806f998626d4b1555",
     "semantic_hash": ""
   },
   "docs/configuration.md": {
-    "mtime": 1797005744.4737391,
-    "ast_hash": "72e98270e40ace9c1defe5d2fb17f780",
+    "mtime": 1797008796.0022929,
+    "ast_hash": "54c5598c0c2da49f7cd7fb8fb66f7a93",
     "semantic_hash": ""
   },
   "docs/fundamental_screener.md": {
@@ -900,8 +900,8 @@
     "semantic_hash": ""
   },
   "docs/retired_code.md": {
-    "mtime": 1797005940.6412342,
-    "ast_hash": "c4b0620b47f793d597185d74f1a93744",
+    "mtime": 1797008564.8718255,
+    "ast_hash": "d5b09fb29a4b1d2c2308dadb84d2e20f",
     "semantic_hash": ""
   },
   "tests/test_dashboard_pricing.py": {
@@ -2125,8 +2125,8 @@
     "semantic_hash": ""
   },
   "docs/trading_control.md": {
-    "mtime": 1797006223.0319374,
-    "ast_hash": "688ca50d0f1d5cd792c57c624a5b62a4",
+    "mtime": 1797008796.0150568,
+    "ast_hash": "fb95e7907c851d2018d9f3925b73f89b",
     "semantic_hash": ""
   },
   "migrations/20261001_daily_notifications_rls.sql": {
@@ -2585,18 +2585,18 @@
     "semantic_hash": ""
   },
   "backend/manual_orders_api.py": {
-    "mtime": 1797004570.853951,
-    "ast_hash": "9c2507025ee1e832e925553362597e8a",
+    "mtime": 1797009031.2691195,
+    "ast_hash": "9fc68cbb3ed6940483f7dda736d45611",
     "semantic_hash": ""
   },
   "frontend/scripts/test-manual-orders.mjs": {
-    "mtime": 1797005744.5664866,
-    "ast_hash": "f74c9a0f16e208e20baaa65863998f18",
+    "mtime": 1797009011.8622582,
+    "ast_hash": "bd35e01d9289537220093df5ec050a2b",
     "semantic_hash": ""
   },
   "frontend/src/components/ManualOrders.jsx": {
-    "mtime": 1797005133.555602,
-    "ast_hash": "4024aeacdce81ecc6ad187b98861e5c1",
+    "mtime": 1797009011.8477466,
+    "ast_hash": "20061998338ba73f970b18f40f11a3d2",
     "semantic_hash": ""
   },
   "manual_order_worker.py": {
@@ -2605,8 +2605,8 @@
     "semantic_hash": ""
   },
   "manual_orders.py": {
-    "mtime": 1797006255.9711246,
-    "ast_hash": "9d740d043a9ae811efd8a92277fe5828",
+    "mtime": 1797008564.8988154,
+    "ast_hash": "63459d52e141e27872de135182692b11",
     "semantic_hash": ""
   },
   "migrations/20261211_manual_position_ownership.sql": {
@@ -2620,18 +2620,33 @@
     "semantic_hash": ""
   },
   "tests/test_manual_orders.py": {
-    "mtime": 1797006679.1408565,
-    "ast_hash": "19a2dae196c7aed8f2a1f8e77fad5af5",
+    "mtime": 1797008700.1963093,
+    "ast_hash": "0acad35a103d95ccac1fc0359709cedd",
     "semantic_hash": ""
   },
   "decisions/2026-12-11_operator-orders-and-management-modes.md": {
-    "mtime": 1797006990.211486,
-    "ast_hash": "eaadc646cc5846cd14bb93cdfa84990c",
+    "mtime": 1797008795.9675155,
+    "ast_hash": "8b206accb3f1d6edd9fdafe5bdbffac2",
     "semantic_hash": ""
   },
   "docs/manual_trading.md": {
-    "mtime": 1797006990.2293594,
-    "ast_hash": "3232c590d7276b54f9f5e8f0e65e5285",
+    "mtime": 1797008795.9811969,
+    "ast_hash": "02289df668a76f009679f7c2aa5498da",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/manualOrders.js": {
+    "mtime": 1797008795.9246163,
+    "ast_hash": "48081a204c6c3f5bcb3c2dadecbcc0d1",
+    "semantic_hash": ""
+  },
+  "tests/test_manual_orders_access.py": {
+    "mtime": 1797009031.2847955,
+    "ast_hash": "ae5be979a0b52bd18571337d20499af1",
+    "semantic_hash": ""
+  },
+  "decisions/2026-12-11_live-only-manual-purchase-password.md": {
+    "mtime": 1797008795.9524717,
+    "ast_hash": "a66f8cbcddd68636b3318201284ce92a",
     "semantic_hash": ""
   }
 }

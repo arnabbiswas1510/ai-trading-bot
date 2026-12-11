@@ -5,9 +5,15 @@ when portfolio data cannot load.
 
 **Disable new real buys** selects protect-only operation for the automated
 strategy and legacy CLI buy tools, with no discretionary replacement rotations.
-The separately authenticated **Manual purchases** tab requires this switch OFF
+The separately confirmed **Manual purchases** tab requires this switch OFF
 and its own purchase confirmation. Existing bot-managed holdings retain stop
 management and protective exits; CALIBRATING UI holdings do not.
+That tab loads without an additional credential in CALIBRATING. LIVE access,
+entering LIVE and incomplete management transitions require its server-configured
+`MANUAL_ORDER_PASSWORD`, not this panel's token. Cloudflare/dashboard access is
+the CALIBRATING trust boundary; validations are not authentication. See
+[manual setup](manual_trading.md) and
+`decisions/2026-12-11_live-only-manual-purchase-password.md` for why.
 
 **Enable new real buys** permits the normal strategy and safety checks to submit
 real orders. It does not force a buy, change strategy thresholds or start a new

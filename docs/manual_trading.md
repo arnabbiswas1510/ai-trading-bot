@@ -1,6 +1,6 @@
 # Operator purchases and position management
 
-The **Manual purchases** dashboard tab sends authenticated, durable requests to
+The **Manual purchases** dashboard tab sends mode-guarded, durable requests to
 the execution agent. The web container never connects to IBKR. Only the operator
 selects tickers, dollar allocations and confirmations. Previewing is not buying;
 `confirmed` is not a fill; a pending mode transition is not a completed change.
@@ -17,10 +17,9 @@ the separate automated-buy permission.
    or ownership table. An empty sentinel response is a failure, never permission
    to assume there are no UI holdings. Keep credentials server-side.
 3. Configure an explicit, verified `IBKR_ACCOUNT` in the execution container.
-   Configure a separate `MANUAL_ORDER_TOKEN` of at least 32 characters in the web
-   container, different from `TRADING_CONTROL_TOKEN`. Use your secret manager;
-   never put the actual value in git. The UI holds the operator token in memory,
-   not browser local storage. Use the existing HTTPS/Cloudflare access boundary.
+   Configure `MANUAL_ORDER_PASSWORD` privately in the host's `.env` before using
+   LIVE (see below). CALIBRATING requires no additional password. Preserve the
+   existing HTTPS/Cloudflare access boundary and restrict direct backend access.
 4. Preserve and back up the shared `trading-control` Docker volume. It now holds
    ownership, mode, request identities, cash reservations, fill basis and bot
    protective-order identities, in addition to the automated-buy permission.
@@ -43,6 +42,17 @@ heartbeat's 90-second freshness timer: a long monitor pass does not expire its
 own protection permission. New entries also require verified ownership.
 
 ## Allocation and confirmation
+
+The tab loads CALIBRATING automatically. In LIVE, enter the password to unlock
+the screen first. Enter **Symbol** and **Amount (USD)**, or select **Use remaining
+available cash**, then choose **Review order**. This only requests a quote.
+Field errors are shown before sending; server checks remain authoritative.
+Review the account suffix, shares and maximum reserved dollars, acknowledge the
+order, then choose **Confirm real purchase** and confirm the real-money prompt.
+The form explains when another request, stale agent, automated buying or a
+management transition prevents a new order. Mode controls are under **Manage
+position mode**; cost/quote details and older requests have separate disclosures.
+Unknown/partial outcomes and incomplete transitions are not hidden.
 
 Enter an arbitrary supported USD stock/ETF ticker and a positive dollar cap with
 at most two decimals. There are no recommended tickers or hard-coded portfolio
@@ -144,7 +154,8 @@ the UI tickers are cancelled in the ledger after broker checks finish.
 
 ### CALIBRATING → LIVE
 
-Preview and explicitly authorize takeover. All UI holdings must pass acquisition,
+Unlock with the LIVE password before previewing, then explicitly authorize takeover.
+All UI holdings must pass acquisition,
 inventory and bracket verification before the completed mode changes. An
 incomplete takeover remains blocked; some broker stops may already exist.
 Unrelated orders block takeover and are never removed to make it pass.
@@ -184,4 +195,54 @@ management or cancel anything. Restore its backup and reconcile discrepancies;
 never delete claims or fabricate fills to unblock an order. This release has no
 automated claim deletion/lot merging or arbitrary broker-order cancellation API.
 
-See `decisions/2026-12-11_operator-orders-and-management-modes.md` for why.
+## Password setup and access boundary
+
+Set `MANUAL_ORDER_PASSWORD` using a private editor/secret manager in the production
+host's `.env`, outside version control. The password can be human-chosen; there
+is no 32-character requirement. No password, verifier or hash is included in
+patch 128, and authoring the patch does **not** configure production.
+
+Compose already loads that host `.env` into `trading-bot`; after saving it, the
+operator must recreate the web container to load it, for example
+`docker compose up -d --no-deps --force-recreate trading-bot` from the deployment
+directory. This is an operator setup instruction, not an action performed by the
+patch. It need not restart the gateway or executor. Keep the host file private.
+Normal deployment does not regenerate `.env`. A manual `scripts/render_env.sh`
+run **does** replace it from the template: use a private template entry of
+`MANUAL_ORDER_PASSWORD=@bws` and the matching Bitwarden secret if using that
+workflow; do not render the committed blank over a configured password.
+
+With an empty/unresolved password, CALIBRATING still works, but LIVE and takeover
+are locked with a setup message. Current LIVE mode and every pending
+confirmed/applying/blocked transition require the password for manual-order
+data and commands. An older LIVE preview cannot bypass it. Returning to
+CALIBRATING remains locked until cancellation completes safely. Mode changes
+clear the unlock; unlocking the completed LIVE screen again is deliberate.
+Automated-buy permission and its separate credential are unchanged.
+
+The password travels only in the manual API's Authorization header over HTTPS,
+with constant-time server comparison. It is held in page memory, never URLs,
+local/session storage or a login cookie, and is cleared on locking, leaving the
+tab and completed mode/revision changes. Public mode polling contains no
+holdings, account or order data and sends no password. Authentication failures
+hide previously displayed data; transient failures hide stale data without
+repeated password prompts. Five incorrect provided passwords in 60 seconds
+cause a one-minute retry response per web process. This bounded protection resets
+on process restart and is not a distributed authentication service.
+
+**Anyone with dashboard access can place explicitly confirmed CALIBRATING
+purchases. Input validation is not authentication.** Keep Cloudflare Access and
+network restrictions in place; do not expose the backend directly to the public
+internet. This password gates the manual API, not all other dashboard endpoints.
+Do not log Authorization headers. Plain HTTP is only for trusted local development.
+The manual router rejects unrelated browser origins, requires
+`X-Manual-Orders: 1` for private reads/actions and `application/json` for writes.
+It checks Origin against the actual Host rather than trusting forwarded headers.
+These checks prevent unrelated websites from submitting commands through the
+dashboard's otherwise permissive development CORS setup; they are not user
+authentication. Non-browser callers inside the trusted boundary can send the
+same header. Use the same-origin Vite `/api/manual-orders` proxy in development.
+
+See `decisions/2026-12-11_operator-orders-and-management-modes.md` for execution
+and `decisions/2026-12-11_live-only-manual-purchase-password.md` for access/UI
+reasoning.

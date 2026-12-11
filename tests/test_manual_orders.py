@@ -354,21 +354,20 @@ def test_empty_live_transition_is_durable_but_still_no_auto_buys(ready):
     ib.placeOrder.assert_not_called()
 
 
-def test_authenticated_routes_and_separate_token(ready, monkeypatch):
+def test_calibrating_routes_need_no_password_but_keep_input_types(ready, monkeypatch):
     app = FastAPI()
     app.include_router(router)
     api = TestClient(app)
-    token = "offline-test-operator-key-not-a-secret-1234"
-    monkeypatch.setenv("MANUAL_ORDER_TOKEN", token)
+    monkeypatch.delenv("MANUAL_ORDER_PASSWORD", raising=False)
     assert api.get("/api/manual-orders").status_code == 403
-    headers = {"Authorization": "Bearer " + token}
+    headers = {"X-Manual-Orders": "1"}
     response = api.get("/api/manual-orders", headers=headers)
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert api.post("/api/manual-orders", headers=headers, json={
         "request_id": str(uuid4()), "ticker": "SPY", "remaining": "false", "allocation": "100",
     }).status_code == 422
-    monkeypatch.setenv("TRADING_CONTROL_TOKEN", token)
+    mode_live()
     assert api.get("/api/manual-orders", headers=headers).status_code == 503
 
 

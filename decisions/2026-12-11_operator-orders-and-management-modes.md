@@ -1,7 +1,13 @@
 # Operator-confirmed purchases and reversible UI position management
 
 Date: 2026-12-11
-Status: Accepted
+Status: Superseded in part by [LIVE-only manual-purchase password](2026-12-11_live-only-manual-purchase-password.md)
+
+> 2026-12-11: The all-mode authenticated request/token requirement below is
+> superseded. CALIBRATING uses dashboard access and same-origin request checks;
+> LIVE, entering LIVE and incomplete transitions require a configured password.
+> Explicit purchase/cancellation confirmations and all execution, ownership and
+> management rules remain accepted. The original decision body is retained.
 
 ## Context
 

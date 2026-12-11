@@ -12,7 +12,7 @@ apply settings or enable live entries itself. See
 **Operator permission comes first.** The dashboard's **Real trading control**
 switch stores `live_entries_enabled`, initially false. OFF blocks automatic and
 legacy CLI buys and discretionary replacement rotations. The separately
-authenticated Manual purchases tab instead requires OFF and its own explicit
+confirmed Manual purchases tab instead requires OFF and its own explicit
 quote confirmation. The entry switch does not stop bot-owned protective exits;
 CALIBRATING UI holdings are excluded by their separate management authority.
 The permission is checked before evaluation and again
@@ -404,12 +404,17 @@ The feature is always on and has no environment variable. See
 `decisions/2026-10-01_daily-notifications-rls-blocked-writes.md` for the RLS fix.
 # Operator-specified purchases
 
-The Manual purchases tab is a distinct authenticated entry path, not a bypass
+The Manual purchases tab is a distinct operator-confirmed entry path, not a bypass
 of the automated strategy's gates. It requires automated buying OFF, a fresh
 server-computed quote, explicit confirmation, settled own cash, fee reserves,
 and whole-share IOC limits. Actual manual holdings consume account position
 slots. Unmanaged UI holdings or pending manual/mode commands veto automated
 entries; LIVE never enables entry permission. Fixed allocations are confirmed
 one at a time, then the operator can preview a remaining-cash ticker.
+CALIBRATING needs no additional credential beyond dashboard access; LIVE,
+entering LIVE and pending management transitions require a privately configured
+`MANUAL_ORDER_PASSWORD`. Symbol/amount validation is not authentication.
+See `decisions/2026-12-11_live-only-manual-purchase-password.md` for the access/UI
+decision.
 See [manual trading](manual_trading.md) and
 `decisions/2026-12-11_operator-orders-and-management-modes.md` for why.

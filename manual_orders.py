@@ -365,6 +365,7 @@ def status():
             "agent_seen": service["updated"] if service else None,
             "agent_detail": service["detail"] if service else "Waiting for execution agent",
             "automation_locked": bool(pending_mode(conn)),
+            "automated_entries_enabled": trading_control._permission(conn)["live_entries_enabled"],
             "mode": mode,
             "transitions": [dict(r) | {"scope": json.loads(r["scope"])} for r in conn.execute(
                 "SELECT * FROM mode_requests ORDER BY created DESC LIMIT 20")],

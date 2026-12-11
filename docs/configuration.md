@@ -1092,8 +1092,23 @@ of a single backtest run — or a handful of live trades — is how a strategy g
 The ADRs in `decisions/` record what was tested, what was rejected, and why.
 # Manual purchase configuration and management mode
 
-`MANUAL_ORDER_TOKEN` is a separate web operator credential (32+ characters,
-different from `TRADING_CONTROL_TOKEN`; default empty disables this API).
+`MANUAL_ORDER_PASSWORD` is a human-chosen, server-side password with no minimum
+length. The default is empty: CALIBRATING works without an additional credential,
+but LIVE access, entering LIVE and incomplete transitions fail closed.
+Set the value privately in the host `.env`; Compose already loads it into the
+web container. Recreate that container after configuration. No password or hash
+is shipped in source, tests or patches. Normal deployment preserves `.env`;
+manual template rendering must use a private `@bws` entry rather than overwrite
+the configured value with the committed blank. `TRADING_CONTROL_TOKEN` remains
+unchanged and independent.
+
+The browser holds the LIVE password in memory only, clearing it on lock,
+unmount or completed mode/revision change. Five incorrect provided passwords
+within 60 seconds are throttled for one minute per web process. Cloudflare
+Access, HTTPS and restricted direct backend access remain required:
+anyone with dashboard access can confirm CALIBRATING purchases.
+See `decisions/2026-12-11_live-only-manual-purchase-password.md` for why.
+
 Manual trading requires explicit `IBKR_ACCOUNT`, service-role Supabase access,
 the manual-ownership migration, and a compatible ready executor. Persist the
 existing `TRADING_CONTROL_PATH` volume: it also holds management mode, intents

@@ -3,6 +3,27 @@
 Every rule, constant or code path deliberately deleted from this repository is
 recorded here **before** it is removed.
 
+## 2026-12-11: All-mode manual-purchase token gate
+
+**Replaced:** `MANUAL_ORDER_TOKEN`, its 32-character/different-from-trading-token
+checks in `backend/manual_orders_api.py::authorize`, and the mandatory token
+screen in `frontend/src/components/ManualOrders.jsx`. Their tests lived in
+`tests/test_manual_orders.py` and `frontend/scripts/test-manual-orders.mjs`;
+configuration lived in `.env.template` and `docs/configuration.md`.
+The gate was active in patch 127's code; production use and whether any purchase
+passed through it have not been verified. It required a separate machine-style
+credential before viewing or using the tab in either management mode.
+
+The operator requested an ordinary password only for LIVE and a simpler purchase
+form. Password verification now lives in the manual API's operation-locked
+authorization path; CALIBRATING relies on dashboard access plus same-origin
+request checks, not on input validation as authentication. Trading and ownership
+guards are retained. See
+`decisions/2026-12-11_live-only-manual-purchase-password.md`.
+Recover the former implementation with `git show 853e5c4:<path>`. Restore an
+all-mode credential only if the operator chooses that stronger access boundary;
+do not silently reintroduce the removed token setup.
+
 ## 2026-10-26: Cloud-only research persistence and reporting
 
 **Relocated, not deleted:** research capture, shadow runs, calibration proposals

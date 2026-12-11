@@ -961,6 +961,17 @@ verified protection. Returning to CALIBRATING requires confirmation to cancel
 only their registered bot protective orders. Pending/blocked is not complete.
 Neither mode nor research calibration completion enables automated buying.
 
+CALIBRATING opens without an extra password. Enter a symbol and dollar cap (or
+remaining cash), choose **Review order**, then personally confirm the quoted
+account, shares and cost. **Manage position mode** contains takeover/cancellation
+controls. LIVE access, entering LIVE and incomplete transitions require the
+server's `MANUAL_ORDER_PASSWORD`; a missing password locks LIVE, not CALIBRATING.
+Set it privately in the host `.env` and recreate the web container; no password
+is included in the patch or set on production by it. Anyone with dashboard
+access can confirm CALIBRATING orders, so keep Cloudflare Access and restrict
+direct backend access. Validation is not authentication. See
+`decisions/2026-12-11_live-only-manual-purchase-password.md` for why.
+
 Deploy schema-first with matching web/executor images and preserve the shared
 control volume. See [operator setup, order lifecycle and recovery](docs/manual_trading.md)
 and [decision](decisions/2026-12-11_operator-orders-and-management-modes.md).
