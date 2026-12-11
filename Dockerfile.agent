@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir \
     supabase==2.31.0 \
     requests==2.32.3 \
     pandas==2.2.2 \
+    exchange-calendars==4.13.2 \
     httpx==0.28.1 \
     openai>=1.0.0
 
@@ -29,7 +30,12 @@ COPY agent_entrypoint.py execution_agent.py execution_agent_ref.py exit_rules.py
 COPY intraday_capture.py intraday_observer.py quote_transport.py exit_core.py trade_costs.py broker_positions.py ./
 COPY research_configuration.py market_direction.py ./
 COPY trading_control.py restart_and_health_check.py ./
+COPY manual_orders.py manual_order_worker.py position_management.py ./
 COPY research_diagnostics.py research_entrypoint.py research_storage.py ./
+
+# Fail the image build before deployment if manual-order dependencies are absent.
+# These imports and the calendar lookup do not connect to a broker or database.
+RUN python -c "import manual_orders, manual_order_worker, position_management; from market_calendar import session_bounds; assert session_bounds('2026-12-11') is not None"
 
 # Execute the agent via the fatal-safe wrapper: it ships any startup crash
 # (including import-time errors, before log shipping is up) to Supabase

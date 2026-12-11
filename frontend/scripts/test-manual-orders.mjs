@@ -25,6 +25,28 @@ assert.match(source, /ENABLE AUTOMATIC EXITS/);
 assert.match(source, /BUY WITH AUTOMATIC EXITS/);
 assert.match(source, /BUY WITHOUT AUTOMATIC EXITS/);
 
+const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const importedNames = [...appSource.matchAll(/^import\s+(\w+)\s+from/gm)].map(match => match[1]);
+const iconImport = appSource.match(/import\s*\{([^}]+)\}\s*from 'lucide-react'/);
+const iconNames = iconImport[1].split(',').map(name => name.trim().split(/\s+as\s+/).at(-1));
+const appCode = (await transformWithEsbuild(appSource.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+  .replace('export default function', 'function'), 'App.jsx', { loader: 'jsx', jsx: 'transform' })).code;
+for (const view of ['manual', 'dashboard', 'calibration']) {
+  let stateIndex = 0;
+  const mocks = Object.fromEntries([...importedNames, ...iconNames].map(name =>
+    [name, () => React.createElement('span', null, `component:${name}`)]));
+  const App = new Function('React', 'useState', 'useEffect', ...Object.keys(mocks), `${appCode};return App;`)(
+    React, initial => [stateIndex++ === 0 ? view : initial, () => {}], () => {}, ...Object.values(mocks));
+  const markup = renderToStaticMarkup(React.createElement(App));
+  if (view === 'manual') {
+    assert.match(markup, /component:ManualOrders/);
+    assert.match(markup, /<h1[^>]*>Manual purchases<\/h1>/);
+    assert.doesNotMatch(markup, /component:TradingControl/);
+  } else {
+    assert.match(markup, /component:TradingControl/, 'Automated entry controls remain on other pages');
+  }
+}
+
 function fixture() {
   const calls = [];
   const emissions = [];

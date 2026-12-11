@@ -70,8 +70,8 @@
     "semantic_hash": ""
   },
   "frontend/src/App.jsx": {
-    "mtime": 1797004570.9303803,
-    "ast_hash": "c6ac552827109da7ca069f403ed0fc17",
+    "mtime": 1797011103.5694125,
+    "ast_hash": "a5189a20c9d1cbcc4783abb4629bb0cf",
     "semantic_hash": ""
   },
   "frontend/src/components/BacktesterView.jsx": {
@@ -285,8 +285,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797008796.0488572,
-    "ast_hash": "a8733db5d0f0cac7a4d9d46c0122618a",
+    "mtime": 1797011123.5822647,
+    "ast_hash": "af6a0e399044bebde95f27b97cd3933b",
     "semantic_hash": ""
   },
   "backend/requirements.txt": {
@@ -315,8 +315,8 @@
     "semantic_hash": ""
   },
   "docs/ibkr_totp_setup.md": {
-    "mtime": 1796919124.8379037,
-    "ast_hash": "4b06d2564fdc76a0c49f9b1e8e7d64a1",
+    "mtime": 1797011123.6003442,
+    "ast_hash": "4a038ec7b3aa3e14cfe0c7c7db032e93",
     "semantic_hash": ""
   },
   "docs/sell_logic.md": {
@@ -1325,8 +1325,8 @@
     "semantic_hash": ""
   },
   "tests/test_agent_image_completeness.py": {
-    "mtime": 1790001824.9116313,
-    "ast_hash": "6b38317e43a9ffb570952b1b5a8dae88",
+    "mtime": 1797011170.241353,
+    "ast_hash": "94b388b2de2da5391b7bf7786b0d1ab2",
     "semantic_hash": ""
   },
   "decisions/2026-09-18_execution-agent-split.md": {
@@ -2590,8 +2590,8 @@
     "semantic_hash": ""
   },
   "frontend/scripts/test-manual-orders.mjs": {
-    "mtime": 1797009011.8622582,
-    "ast_hash": "bd35e01d9289537220093df5ec050a2b",
+    "mtime": 1797011103.5997324,
+    "ast_hash": "9287a0eeb4ddbaea134fc56867f9db6d",
     "semantic_hash": ""
   },
   "frontend/src/components/ManualOrders.jsx": {
@@ -2625,13 +2625,13 @@
     "semantic_hash": ""
   },
   "decisions/2026-12-11_operator-orders-and-management-modes.md": {
-    "mtime": 1797008795.9675155,
-    "ast_hash": "8b206accb3f1d6edd9fdafe5bdbffac2",
+    "mtime": 1797011123.5636218,
+    "ast_hash": "a070fd691a9df7d656e55c341ad525d9",
     "semantic_hash": ""
   },
   "docs/manual_trading.md": {
-    "mtime": 1797008795.9811969,
-    "ast_hash": "02289df668a76f009679f7c2aa5498da",
+    "mtime": 1797011123.544097,
+    "ast_hash": "c0ad79791c6a4a7d82c3784268470b7c",
     "semantic_hash": ""
   },
   "frontend/src/lib/manualOrders.js": {

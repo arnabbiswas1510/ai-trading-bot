@@ -22,8 +22,14 @@ without extending the COPY line -- including modules imported only indirectly.
 See decisions/2026-09-18_execution-agent-split.md.
 """
 import ast
+import json
 import os
+from pathlib import Path
 import re
+import shutil
+import site
+import subprocess
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -89,5 +95,72 @@ class TestAgentImageCompleteness:
         """Guards the guard: if the closure walker silently returned very little,
         the assertions above would pass while checking nothing."""
         closure = _import_closure("execution_agent")
-        for m in ("exit_rules", "indicators", "market_calendar", "config"):
+        for m in ("exit_rules", "indicators", "market_calendar", "config",
+                  "manual_orders", "manual_order_worker", "position_management"):
             assert m in closure, f"{m} missing from computed import closure"
+
+    def test_manual_order_image_bootstraps_existing_control_store(self, tmp_path):
+        for module in _copied_modules():
+            shutil.copyfile(Path(ROOT, module + ".py"), tmp_path / (module + ".py"))
+        script = """
+import asyncio
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+
+def no_network(event, args):
+    if event == 'socket.connect':
+        raise AssertionError('Image smoke test must not contact external services')
+sys.addaudithook(no_network)
+sys.path.insert(0, sys.argv[1])
+# Share installed dependencies, but never the checkout's source search path.
+sys.path.extend(json.loads(sys.argv[2]))
+asyncio.set_event_loop(asyncio.new_event_loop())
+import manual_orders, manual_order_worker, position_management
+from market_calendar import session_bounds
+assert session_bounds('2026-12-11') is not None
+assert session_bounds('2026-12-25') is None
+
+path = Path(sys.argv[1]) / 'legacy-control.sqlite3'
+os.environ['TRADING_CONTROL_PATH'] = str(path)
+with sqlite3.connect(path) as conn:
+    conn.executescript('''
+        CREATE TABLE entry_control (id INTEGER PRIMARY KEY,
+            live_entries_enabled INTEGER NOT NULL, revision INTEGER NOT NULL);
+        INSERT INTO entry_control VALUES (1, 0, 9);
+        CREATE TABLE agent_status (id INTEGER PRIMARY KEY, last_seen TEXT NOT NULL,
+            observed_revision INTEGER NOT NULL, broker_connected INTEGER NOT NULL);
+        INSERT INTO agent_status VALUES (1, '2026-12-11T16:00:00+00:00', 9, 0);
+    ''')
+manual_orders.initialize()
+manual_orders.initialize()
+with sqlite3.connect(path) as conn:
+    assert conn.execute('SELECT * FROM entry_control').fetchall() == [(1, 0, 9)]
+    assert conn.execute('SELECT * FROM agent_status').fetchall() == [
+        (1, '2026-12-11T16:00:00+00:00', 9, 0)]
+    assert conn.execute('SELECT * FROM manual_orders').fetchall() == []
+    assert conn.execute('SELECT * FROM manual_ownership').fetchall() == []
+    assert conn.execute('SELECT * FROM management_mode').fetchall() == [(1, 'CALIBRATING', 0)]
+status = manual_orders.status()
+assert status['mode']['mode'] == 'CALIBRATING'
+assert status['automated_entries_enabled'] is False
+assert status['ready'] is False
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", script, str(tmp_path),
+             json.dumps(site.getsitepackages() + [site.getusersitepackages()])],
+            cwd=tmp_path, capture_output=True, text=True, timeout=60,
+            env={key: value for key, value in os.environ.items()
+                 if key in ("PATH", "HOME", "SYSTEMROOT")},
+        )
+        assert result.returncode == 0, result.stderr
+
+    def test_build_checks_manual_modules_and_calendar_dependency(self):
+        dockerfile = Path(ROOT, "Dockerfile.agent").read_text()
+        calendar_pin = next(line for line in Path(ROOT, "requirements-shadow.txt").read_text().splitlines()
+                            if line.startswith("exchange-calendars=="))
+        assert calendar_pin in dockerfile
+        assert 'RUN python -c "import manual_orders, manual_order_worker, position_management;' in dockerfile
+        assert "assert session_bounds('2026-12-11') is not None" in dockerfile

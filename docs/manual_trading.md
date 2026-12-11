@@ -29,6 +29,9 @@ the separate automated-buy permission.
    advertise this capability. Do not roll back to an executor without ownership
    support while UI claims exist: it could import those holdings as automatic.
    The protocol handshake is not permission to run mixed executor versions.
+   The execution image includes the manual-order store, worker and management
+   modules plus the exchange calendar used for purchase-time validation. Its build
+   rejects missing imports or calendar dependencies before publication.
 6. Confirm automated buying is OFF. Do not enable it as a workaround for a manual
    order failure. Existing non-UI bot positions retain their normal protection.
 
@@ -47,6 +50,9 @@ The tab loads CALIBRATING automatically. In LIVE, enter the password to unlock
 the screen first. Enter **Symbol** and **Amount (USD)**, or select **Use remaining
 available cash**, then choose **Review order**. This only requests a quote.
 Field errors are shown before sending; server checks remain authoritative.
+The separate automated-trading control/token panel is not shown on this page.
+It remains available on Dashboard and other pages; hiding it here does not change
+automated-buy permission or the manual-order requirement that it be OFF.
 Review the account suffix, shares and maximum reserved dollars, acknowledge the
 order, then choose **Confirm real purchase** and confirm the real-money prompt.
 The form explains when another request, stale agent, automated buying or a
@@ -167,6 +173,21 @@ enable automated entries; ordinary entry gates and account slot limits still
 apply. No calibration process automatically does either action.
 
 ## Accounting and recovery
+
+If the page reports storage unavailable and the executor repeatedly exits with
+`ModuleNotFoundError: No module named 'manual_orders'`, deploy the corrected
+execution image. An executor that crashes during import cannot initialize the
+manual-order tables in the shared control database. A running corrected executor
+creates missing local tables idempotently and preserves saved entry permission,
+mode, requests and ownership. Do not delete the database, reset its volume, or
+enable automated buying to work around this error.
+
+The Supabase ownership migration is still a separate prerequisite. After
+deployment, check that the executor stays running, that the manual-order page can
+read its mode, and that the worker reports ready. A web page loading or a generic
+heartbeat alone does not establish order readiness or protective-order health.
+The incident and packaging fix are recorded in the deployment addendum to
+`decisions/2026-12-11_operator-orders-and-management-modes.md`.
 
 The tab shows broker position marks with source and timestamp. Account equity
 remains anchored to IBKR `NetLiquidation`; manual assets are not spendable cash.

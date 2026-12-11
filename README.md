@@ -973,5 +973,9 @@ direct backend access. Validation is not authentication. See
 `decisions/2026-12-11_live-only-manual-purchase-password.md` for why.
 
 Deploy schema-first with matching web/executor images and preserve the shared
-control volume. See [operator setup, order lifecycle and recovery](docs/manual_trading.md)
+control volume. The executor image includes all manual-order modules and validates
+their imports and exchange-calendar dependency during the build. The Manual
+purchases page does not display the separate automated-entry token panel;
+that control remains on Dashboard and other pages.
+See [operator setup, order lifecycle and recovery](docs/manual_trading.md)
 and [decision](decisions/2026-12-11_operator-orders-and-management-modes.md).

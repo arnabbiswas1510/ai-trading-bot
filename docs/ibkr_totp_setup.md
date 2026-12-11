@@ -84,6 +84,14 @@ gateway. Apply all three research migrations and configure the cloud watchdog
 as described in `docs/intraday_research.md`.
 Real secrets remain on the production host, never in the patch.
 
+If the executor exits with `No module named 'manual_orders'`, deploy the corrected
+execution image containing the manual-order modules and exchange calendar.
+This is an application-packaging failure, not a gateway login failure: do not
+restart the gateway or delete the shared control database to repair it. The
+executor initializes missing local tables without resetting saved permissions.
+See `docs/manual_trading.md` and the deployment addendum in
+`decisions/2026-12-11_operator-orders-and-management-modes.md`.
+
 ### Step 9: Restart the gateway
 ```bash
 ssh -p 22 pom@192.168.10.2

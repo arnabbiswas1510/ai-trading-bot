@@ -367,7 +367,7 @@ export default function App() {
       <main className="main-content">
         <header style={{ marginBottom: '1.5rem' }}>
           <h1 style={{ fontSize: '2.2rem', fontFamily: 'var(--font-display)', textTransform: 'capitalize', letterSpacing: '-0.03em' }}>
-            {currentView}
+            {currentView === 'manual' ? 'Manual purchases' : currentView}
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
             {currentView === 'dashboard' && "Real portfolio monitoring. New entries follow the trading switch; existing positions retain protective management."}
@@ -381,7 +381,7 @@ export default function App() {
           </p>
         </header>
 
-        <TradingControl />
+        {currentView !== 'manual' && <TradingControl />}
         {renderView()}
       </main>
     </div>

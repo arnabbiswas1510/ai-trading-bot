@@ -99,3 +99,26 @@ resubmission. A cancelled remainder with matching fill evidence is terminal,
 and its purchased shares remain subject to the confirmed management authority.
 This implements the original unknown-outcome policy without relaxing ownership,
 cash, confirmation or mode-transition safeguards.
+
+## 2026-12-11 deployment addendum: explicit image dependencies
+
+Production inspection found the executor repeatedly failing at
+`from manual_orders import guarded_sell`: the explicit `Dockerfile.agent` copy
+list omitted `manual_orders.py`, `manual_order_worker.py` and
+`position_management.py`. The shared SQLite file still contained only
+`entry_control` and `agent_status`, so the web's manual-order access endpoint
+reported storage unavailable. The executor never reached the existing
+idempotent initialization. This was an image-packaging defect, not permission
+to reset the database or weaken ownership checks.
+
+The repair copies all three modules and installs the exchange calendar needed
+by their purchase-time checks. A broker-free image-build smoke check imports
+them and evaluates a known trading session. The existing import-closure guard
+is supplemented by an isolated copied-image test that initializes a legacy
+control database twice while preserving its entry permission and heartbeat.
+
+The Manual purchases route also omits the unrelated automated-entry control
+panel, which otherwise displayed its separate token prompt above the new form.
+The panel remains available on other routes and its permission is unchanged.
+No live order, mode transition or protection rule is changed by this repair.
+See `docs/manual_trading.md` for recovery without deleting prior state.
