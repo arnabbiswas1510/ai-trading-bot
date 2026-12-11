@@ -519,6 +519,191 @@ def test_executor_restores_terminal_sale_before_attempting_cloud_connection():
     assert not order_row(request_id)["booked"]
 
 
+def protected_sale_waiting_for_accounting():
+    claim(managed=True)
+    ib, history = live_broker()
+    protection = protective(ib)
+    register(protection)
+    history.append(protection)
+    client = cloud()
+    instance, request_id, _ = sale_preview(ib, client)
+    instance.process(client, order_row(request_id))
+    history.clear()
+    completed_sale(ib, request_id, 2, [2])
+    instance.reconcile()
+    client.rpc.return_value.execute.side_effect = TimeoutError("Cloud accounting unavailable")
+    with pytest.raises(TimeoutError):
+        instance.book_terminal(client)
+    with store.transaction(read_only=True) as conn:
+        assert conn.execute("SELECT confirmed FROM manual_recovery").fetchone()[0] == 1
+    return instance, request_id, client, history[0], history
+
+
+def fill_replacement(ib, trade, shares, *, exec_id="replacement-fill"):
+    from ib_insync import Fill, CommissionReport
+    fill = Fill(trade.contract, Execution(
+        execId=exec_id, acctNumber=trade.order.account, orderId=trade.order.orderId,
+        clientId=trade.order.clientId, orderRef=trade.order.orderRef, side="SLD",
+        shares=shares, price=95, time=datetime(2026, 12, 11, 16, tzinfo=timezone.utc)),
+        CommissionReport(), datetime(2026, 12, 11, 16, tzinfo=timezone.utc))
+    trade.fills.append(fill)
+    trade.orderStatus.filled += shares
+    trade.orderStatus.remaining = trade.order.totalQuantity - trade.orderStatus.filled
+    trade.orderStatus.status = "Filled" if not trade.orderStatus.remaining else "Submitted"
+    ib.reqPositions.return_value[0].position -= shares
+    ib.reqExecutions.return_value.append(fill)
+    return fill
+
+
+@pytest.mark.parametrize("protected_fill", [2, 8])
+def test_accounting_retry_after_verified_replacement_fills_never_resubmits_protection(protected_fill):
+    instance, request_id, client, replacement, history = protected_sale_waiting_for_accounting()
+    original_payload = client.rpc.call_args.args[1]
+    fill_replacement(instance.ib, replacement, protected_fill)
+    # Capture replacement evidence without any cloud access.
+    restarted = worker.ManualOrderWorker(instance.ib, MagicMock(side_effect=TimeoutError("Cloud down")))
+    restarted.tick()
+    assert not order_row(request_id)["booked"]
+    instance.ib.reqExecutions.return_value = []
+    if protected_fill == 8:
+        history.clear()  # Broker session history gone; verified execution survives locally.
+        instance.ib.reqCompletedOrders.return_value = []
+    client.rpc.return_value.execute.side_effect = None
+    restarted.book_terminal(client)
+    assert order_row(request_id)["booked"]
+    assert client.rpc.call_args.args[1] == original_payload
+    assert original_payload["p"]["filled"] == 2  # NOT 2 + the protective fill.
+    persisted = client.table("ibkr_fills").upsert.call_args.args[0]
+    assert persisted["exec_id"] == "replacement-fill"
+    assert persisted["shares"] == protected_fill
+    assert persisted["order_origin"] == "AUTOMATED"
+    assert "commission" not in persisted  # Missing fee must not overwrite a later callback.
+    restarted.book_terminal(client)
+    assert client.rpc.call_count == 2
+    assert instance.ib.placeOrder.call_count == 2
+    assert store.blocked_tickers() == set()
+
+
+@pytest.mark.parametrize("mutation", ["external", "wrong-account", "wrong-order", "wrong-contract", "missing-fill"])
+def test_changed_inventory_without_verified_replacement_fills_keeps_accounting_fenced(mutation):
+    instance, request_id, client, replacement, _ = protected_sale_waiting_for_accounting()
+    fill = fill_replacement(instance.ib, replacement, 8)
+    if mutation == "external":
+        fill.execution.orderRef = "external-sale"
+    elif mutation == "wrong-account":
+        fill.execution.acctNumber = "OTHER"
+    elif mutation == "wrong-order":
+        fill.execution.orderId += 1
+    elif mutation == "wrong-contract":
+        fill = fill._replace(contract=Stock("XYZ", "SMART", "USD", conId=11))
+        replacement.fills[:] = [fill]
+        instance.ib.reqExecutions.return_value = [fill]
+    else:
+        replacement.fills.clear()
+        instance.ib.reqExecutions.return_value = []
+    calls = client.rpc.call_count
+    client.rpc.return_value.execute.side_effect = None
+    with pytest.raises(store.ManualOrderError):
+        instance.book_terminal(client)
+    assert client.rpc.call_count == calls
+    assert not order_row(request_id)["booked"]
+    assert instance.ib.placeOrder.call_count == 2
+
+
+def test_pending_replace_ack_never_marks_recovery_confirmed():
+    instance, request_id, client, replacement, _ = protected_sale_waiting_for_accounting()
+    with store.transaction() as conn:
+        conn.execute("UPDATE manual_recovery SET confirmed=0")
+    replacement.orderStatus.status = "PendingSubmit"
+    client.rpc.return_value.execute.side_effect = None
+    with pytest.raises(store.ManualOrderError, match="Never duplicate"):
+        instance.book_terminal(client)
+    with store.transaction(read_only=True) as conn:
+        assert conn.execute("SELECT confirmed FROM manual_recovery").fetchone()[0] == 0
+    assert not order_row(request_id)["booked"]
+    assert instance.ib.placeOrder.call_count == 2
+
+
+def test_recovery_upgrade_preserves_old_pending_identity_and_is_idempotent():
+    instance, request_id, client, replacement, _ = protected_sale_waiting_for_accounting()
+    with store.transaction() as conn:
+        conn.execute("ALTER TABLE manual_recovery DROP COLUMN confirmed")
+        conn.execute("ALTER TABLE manual_recovery DROP COLUMN executions")
+    store.initialize()
+    store.initialize()
+    with store.transaction(read_only=True) as conn:
+        row = dict(conn.execute("SELECT * FROM manual_recovery").fetchone())
+    assert row["request_id"] == request_id
+    assert json.loads(row["refs"]) == [replacement.order.orderRef]
+    assert row["confirmed"] == 0
+    assert row["executions"] == "[]"
+    client.rpc.return_value.execute.side_effect = None
+    instance.book_terminal(client)
+    assert order_row(request_id)["booked"]
+    assert instance.ib.placeOrder.call_count == 2
+
+
+def test_replacement_execution_before_first_ack_is_proven_not_optimistically_assumed():
+    instance, request_id, client, replacement, history = protected_sale_waiting_for_accounting()
+    with store.transaction() as conn:
+        conn.execute("UPDATE manual_recovery SET confirmed=0")
+    fill_replacement(instance.ib, replacement, 8)
+    instance.ib.reqCompletedOrders.return_value = []
+    history.clear()  # No Submitted/Filled orderStatus; exact execution identities prove completion.
+    client.rpc.return_value.execute.side_effect = None
+    instance.book_terminal(client)
+    assert order_row(request_id)["booked"]
+    with store.transaction(read_only=True) as conn:
+        assert conn.execute("SELECT confirmed FROM manual_recovery").fetchone()[0] == 1
+    assert instance.ib.placeOrder.call_count == 2
+
+
+def test_partial_replacement_fill_and_acknowledged_oca_sibling_cancel_survive_restart():
+    claim(managed=True)
+    ib, history = live_broker()
+    for index, kind in enumerate(("STP", "TRAIL")):
+        trade = protective(ib, ref=f"ui-protect:old-{index}", order_type=kind)
+        trade.order.orderId += index
+        trade.order.ocaGroup, trade.order.ocaType = "old-oca", 1
+        register(trade)
+        history.append(trade)
+    client = cloud()
+    instance, request_id, _ = sale_preview(ib, client)
+    instance.process(client, order_row(request_id))
+    history.clear()
+    completed_sale(ib, request_id, 2, [2])
+    instance.reconcile()
+    instance.recover_terminal_sales()
+    fill_replacement(ib, history[0], 2)
+    history[1].orderStatus.status = "Cancelled"
+    instance.recover_terminal_sales()
+    history.pop()
+    ib.reqExecutions.return_value = []
+    restarted = worker.ManualOrderWorker(ib, lambda: client)
+    restarted.book_terminal(client)
+    assert order_row(request_id)["booked"]
+    assert ib.placeOrder.call_count == 3
+
+
+def test_replacement_callback_survives_cloud_failure_and_crash_before_next_worker_poll():
+    from fills import persist_fill
+    instance, request_id, client, replacement, history = protected_sale_waiting_for_accounting()
+    fill = fill_replacement(instance.ib, replacement, 8)
+    client.table("ibkr_fills").upsert.return_value.execute.side_effect = TimeoutError("Cloud down")
+    with pytest.raises(TimeoutError):
+        persist_fill(client, fill)
+    instance.ib.reqExecutions.return_value = []
+    instance.ib.reqCompletedOrders.return_value = []
+    history.clear()
+    restarted = worker.ManualOrderWorker(instance.ib, lambda: client)
+    client.table("ibkr_fills").upsert.return_value.execute.side_effect = None
+    client.rpc.return_value.execute.side_effect = None
+    restarted.book_terminal(client)
+    assert order_row(request_id)["booked"]
+    assert instance.ib.placeOrder.call_count == 2
+    assert client.table("ibkr_fills").upsert.call_args.args[0]["shares"] == 8
+
+
 def test_booked_purchase_cash_reservation_still_fences_automatic_entries_until_release():
     instance, request_id, _ = confirmed_buy_with_fills()
     instance.book_terminal(cloud())

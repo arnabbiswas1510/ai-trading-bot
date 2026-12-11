@@ -634,3 +634,69 @@ class TestReconcileSellPriceExcludesPriorRoundTrip:
         # 250.60 that blending in the prior 84 @ 252.375 would produce.
         assert sell_price == pytest.approx(248.8501, abs=0.01)
         assert sell_price < 249.0
+
+
+@pytest.mark.parametrize("tier", ["persistent", "session"])
+def test_manual_trim_and_auto_close_use_identical_execution_ids_for_proceeds_and_fees(tier):
+    from ib_insync import Execution, Fill, CommissionReport, Stock
+    pos = make_position("XYZ", shares=8, buy_price=90, buy_date="2026-12-11T14:00:00+00:00")
+    cutoff = "2026-12-11T15:01:00+00:00"
+    pos.update(manual_sell_exec_ids=["trim-0", "trim-1"],
+               buy_commission=8, entry_origin="MANUAL", management_policy="BOT")
+    fills = [
+        make_ibkr_fill("XYZ", 100, 1, exec_id="trim-0", fill_time="2026-12-11T15:00:00+00:00", commission=1),
+        make_ibkr_fill("XYZ", 100, 1, exec_id="trim-1", fill_time=cutoff, commission=1),
+        make_ibkr_fill("XYZ", 95, 8, exec_id="close", fill_time=cutoff, commission=3),
+        make_ibkr_fill("XYZ", 900, 8, exec_id="other-account", fill_time=cutoff, commission=99),
+        make_ibkr_fill("XYZ", 900, 8, exec_id="older", fill_time="2026-12-10T15:01:00+00:00", commission=99),
+    ]
+    for f in fills:
+        f["order_origin"] = "AUTOMATED" if f["exec_id"] == "close" else "MANUAL"
+    fills[3]["account_id"] = "OTHER"
+    supabase = make_supabase_mock(portfolio=[pos], ibkr_fills=fills)
+    if tier == "session":
+        from tests.conftest import _RowQuery
+
+        def select(columns):
+            return _RowQuery([] if "order_origin" in columns else fills)
+
+        supabase.table("ibkr_fills").select.side_effect = select
+    ib = make_ib_mock(["SPY"])
+    ib.reqExecutions.return_value = [
+        Fill(Stock("XYZ", "SMART", "USD"), Execution(
+            execId=f["exec_id"], acctNumber=f["account_id"], side="SLD", shares=f["shares"],
+            price=f["price"], time=datetime.datetime.fromisoformat(f["fill_time"]),
+            orderRef="ui-protect:close" if f["exec_id"] == "close" else "manual:trim"),
+             CommissionReport(), datetime.datetime.fromisoformat(f["fill_time"]))
+        for f in fills]
+    with patch("execution_agent.record_trade_commissions") as commissions:
+        _reconcile(ib, supabase)
+    written = supabase.table("trade_history").insert.call_args.args[0]
+    assert written["shares"] == 8
+    assert written["sell_price"] == 95
+    assert written["profit_loss"] == 40
+    assert written["entry_origin"] == "MANUAL"
+    assert written["exit_origin"] == "AUTOMATED"
+    assert commissions.call_args.args[-2:] == (8, 3)
+
+
+def test_close_without_execution_evidence_does_not_invent_fee_from_time_window():
+    pos = make_position("XYZ", shares=8, buy_price=90, buy_date="2026-12-11T14:00:00+00:00")
+    supabase = make_supabase_mock(portfolio=[pos])
+    ib = make_ib_mock(["SPY"])
+    with patch("execution_agent.record_trade_commissions") as commissions:
+        _reconcile(ib, supabase)
+    assert commissions.call_args.args[-1] is None
+
+
+def test_exact_execution_fee_helper_fails_closed_for_partial_missing_or_wrong_account_fees():
+    from fills import sum_fill_commission
+    rows = [make_ibkr_fill("XYZ", 95, 4, exec_id="a", commission=1),
+            make_ibkr_fill("XYZ", 95, 4, exec_id="b", commission=0),
+            make_ibkr_fill("XYZ", 95, 4, exec_id="foreign", commission=99)]
+    rows[-1]["account_id"] = "OTHER"
+    client = make_supabase_mock(ibkr_fills=rows)
+    for ids in (["a", "b"], ["a", "missing"], ["a", "foreign"], [], [None], [""]):
+        assert sum_fill_commission(client, "XYZ", "SLD", execution_ids=ids, account_id="U12941651") is None
+    # Existing callers without execution IDs retain their legacy time window.
+    assert sum_fill_commission(client, "XYZ", "SLD", "2099-01-01") is None

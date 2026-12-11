@@ -101,6 +101,8 @@ def persist_fill(client: Client, fill) -> bool:
     if not exec_id:
         return False
 
+    from manual_sales import capture_recovery_fill
+    capture_recovery_fill(fill)
     payload = {
         "exec_id":    exec_id,
         "ticker":     fill.contract.symbol,
@@ -112,6 +114,8 @@ def persist_fill(client: Client, fill) -> bool:
         "account_id": execution.acctNumber,
     }
     ref = getattr(execution, "orderRef", "")
+    if ref:
+        payload["order_ref"] = ref
     origin = order_origin(ref)
     if origin is not None:
         payload["order_origin"] = origin
@@ -146,7 +150,8 @@ def update_fill_commission(client: Client, exec_id: str, commission: float) -> b
 
 
 def sum_fill_commission(client: Client, ticker: str, side: str,
-                        since: str | None = None) -> float | None:
+                        since: str | None = None, *, execution_ids=None,
+                        account_id: str | None = None) -> float | None:
     """
     Total commission IBKR charged for `ticker` on `side` ('BOT' or 'SLD').
 
@@ -154,12 +159,23 @@ def sum_fill_commission(client: Client, ticker: str, side: str,
     matching fill has no commission recorded. A partial sum would understate the
     cost while looking authoritative; the caller stores NULL and the dashboard
     labels the trade as provisional instead.
+
+    With execution_ids, require exactly that set in the selected account. This
+    keeps a close's fees on the same fills as its proceeds, including same-time
+    manual trims. Legacy callers without IDs retain their inclusive time window.
     """
     try:
         query = client.table("ibkr_fills") \
-            .select("commission,fill_time") \
+            .select("exec_id,commission,fill_time") \
             .eq("ticker", ticker).eq("side", side)
-        if since:
+        if account_id:
+            query = query.eq("account_id", account_id)
+        if execution_ids is not None:
+            expected = set(execution_ids)
+            if not expected or not all(isinstance(e, str) and e for e in expected):
+                return None
+            query = query.in_("exec_id", sorted(expected))
+        elif since:
             query = query.gte("fill_time", since)
         rows = query.execute().data or []
     except Exception as e:
@@ -167,6 +183,9 @@ def sum_fill_commission(client: Client, ticker: str, side: str,
         return None
 
     if not rows:
+        return None
+    if execution_ids is not None and (
+            {r.get("exec_id") for r in rows} != expected or len(rows) != len(expected)):
         return None
     total = 0.0
     for row in rows:

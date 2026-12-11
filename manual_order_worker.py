@@ -514,6 +514,14 @@ class ManualOrderWorker:
             # Protection must not wait for a cloud accounting response.
             if row["action"] == "SELL":
                 restore_sale_protection(self.ib, row, plan)
+                with store.transaction(read_only=True) as conn:
+                    recovery = conn.execute("SELECT executions FROM manual_recovery WHERE request_id=?",
+                                            (row["id"],)).fetchone()
+                # Preserve later protective executions for ordinary reconciliation,
+                # but never include their proceeds in the original manual sale.
+                for fill in json.loads(recovery["executions"]) if recovery else []:
+                    client.table("ibkr_fills").upsert(
+                        {k: v for k, v in fill.items() if v is not None}, on_conflict="exec_id").execute()
             with store.transaction(read_only=True) as conn:
                 evidence = [json.loads(r[0]) for r in conn.execute(
                     "SELECT evidence FROM manual_fills WHERE request_id=?", (row["id"],))]

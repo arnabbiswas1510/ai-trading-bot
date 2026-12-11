@@ -3,6 +3,16 @@
 Date: 2026-12-11
 Status: Accepted
 
+> Implementation clarification — 2026-12-11, before patch 130 delivery:
+> manual trims use recorded execution IDs, not an advanced timestamp cutoff,
+> to separate their proceeds and fees from later automatic exits. Acknowledged
+> replacement protection and its verified fills survive accounting retries in
+> the local recovery journal; the acknowledgement is not permission to ignore
+> unexplained inventory changes. Terminal booking resolves commissions from
+> matching persisted broker fills as well as local evidence, including callbacks
+> that preceded audit booking. These corrections preserve the decision's
+> fixed-management, explicit-origin and no-duplicate-order contracts.
+
 ## Context
 
 The operator requested a separate site at `/manual`, purchases and sales of any

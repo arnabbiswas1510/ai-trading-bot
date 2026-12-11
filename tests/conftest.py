@@ -341,6 +341,9 @@ class _RowQuery:
         q._limit = self._limit
         return q
 
+    def in_(self, col, values):
+        return _RowQuery([f for f in self._rows if f.get(col) in values])
+
     def gt(self, col, val):
         return self._cmp(col, val, lambda a, b: a > b)
 

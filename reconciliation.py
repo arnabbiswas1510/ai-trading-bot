@@ -373,6 +373,7 @@ def reconcile_with_ibkr(ib: IB):
         sell_date_fill    = None
         has_sld_fill      = False
         exit_origin       = None
+        close_execution_ids = []
 
         # If this position was partially scaled out earlier, its scale-out SLD
         # fill is in ibkr_fills too. Exclude everything up to and including that
@@ -380,6 +381,9 @@ def reconcile_with_ibkr(ib: IB):
         # shares — the scale-out P&L is already booked in its own trade_history
         # row. See execute_scale_out().
         _close_since = pos.get("scaled_out_at") or pos.get("buy_date")
+        # Manual trims have exact IDs: never drop a different execution merely
+        # because it shares a timestamp with the trim's last fill.
+        manual_sell_exec_ids = set(pos.get("manual_sell_exec_ids") or [])
 
         # ── Tier 1: ibkr_fills (persistent Supabase table) ───────────────
         try:
@@ -399,7 +403,8 @@ def reconcile_with_ibkr(ib: IB):
             if _close_since:
                 _t1_query = _t1_query.gt("fill_time", _close_since)
             sb_fills_res = _t1_query.order("fill_time", desc=False).execute()
-            sb_fills = sb_fills_res.data or []
+            sb_fills = [f for f in (sb_fills_res.data or [])
+                        if f.get("exec_id") not in manual_sell_exec_ids]
             if sb_fills:
                 origins = {f.get("order_origin") for f in sb_fills}
                 if len(origins) == 1 and origins <= {"MANUAL", "AUTOMATED"}:
@@ -415,6 +420,7 @@ def reconcile_with_ibkr(ib: IB):
                     / total_qty
                 ) if total_qty > 0 else 0.0
                 exec_ids   = ", ".join(f["exec_id"] for f in sb_fills)
+                close_execution_ids = [f["exec_id"] for f in sb_fills]
                 # Full timestamp, not just the date. `ibkr_fills.fill_time` is
                 # written from `fill.execution.time.isoformat()` (a tz-aware UTC
                 # instant), so the precision is already there — truncating it
@@ -463,6 +469,7 @@ def reconcile_with_ibkr(ib: IB):
                     f for f in session_fills
                     if f.contract.symbol == ticker and f.execution.side == "SLD"
                     and f.execution.acctNumber == target_account
+                    and f.execution.execId not in manual_sell_exec_ids
                     and (_scaled_at is None or f.execution.time > _scaled_at)
                 ]
                 if sell_fills:
@@ -480,6 +487,7 @@ def reconcile_with_ibkr(ib: IB):
                         / total_qty
                     ) if total_qty > 0 else 0.0
                     exec_ids   = ", ".join(f.execution.execId for f in sell_fills)
+                    close_execution_ids = [f.execution.execId for f in sell_fills]
                     sell_fills_sorted = sorted(sell_fills, key=lambda f: f.execution.time)
                     # Keep the time: `execution.time` is a tz-aware UTC instant,
                     # and .date() discarded it. See the Tier 1 note above — the
@@ -628,7 +636,9 @@ def reconcile_with_ibkr(ib: IB):
                 ea.record_trade_commissions(
                     client, _th_id,
                     pos.get("buy_commission") if isinstance(pos, dict) else None,
-                    ea.sum_fill_commission(client, ticker, "SLD", _close_since),
+                    ea.sum_fill_commission(client, ticker, "SLD",
+                                           execution_ids=close_execution_ids,
+                                           account_id=target_account),
                 )
                 print(f"        ✅ Logged to history. PnL: ${profit_loss:+.2f} ({percent_return:+.2f}%)")
                 ea._write_breakout_learning_row(

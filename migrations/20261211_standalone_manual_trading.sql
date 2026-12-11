@@ -12,11 +12,13 @@ GRANT SELECT, INSERT, UPDATE ON public.manual_position_ownership TO service_role
 -- remain bot-managed unless the executor's verified UI ownership says otherwise.
 ALTER TABLE public.portfolio_positions ADD COLUMN IF NOT EXISTS entry_origin TEXT;
 ALTER TABLE public.portfolio_positions ADD COLUMN IF NOT EXISTS management_policy TEXT;
+ALTER TABLE public.portfolio_positions ADD COLUMN IF NOT EXISTS manual_sell_exec_ids TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE public.trade_history ADD COLUMN IF NOT EXISTS entry_origin TEXT;
 ALTER TABLE public.trade_history ADD COLUMN IF NOT EXISTS management_policy TEXT;
 ALTER TABLE public.trade_history ADD COLUMN IF NOT EXISTS exit_origin TEXT;
 ALTER TABLE public.trade_history ADD COLUMN IF NOT EXISTS manual_order_id TEXT;
 ALTER TABLE public.ibkr_fills ADD COLUMN IF NOT EXISTS order_origin TEXT;
+ALTER TABLE public.ibkr_fills ADD COLUMN IF NOT EXISTS order_ref TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS trade_history_manual_order ON public.trade_history(manual_order_id)
     WHERE manual_order_id IS NOT NULL;
 
@@ -64,6 +66,8 @@ DECLARE
     remaining NUMERIC;
     last_fill TIMESTAMPTZ := (p->>'last_fill')::timestamptz;
     basis NUMERIC;
+    evidence JSONB;
+    fee NUMERIC;
 BEGIN
     SELECT * INTO STRICT a FROM public.manual_order_audit
         WHERE request_id=p->>'request_id' FOR UPDATE;
@@ -72,6 +76,25 @@ BEGIN
        OR q>(a.plan->>'shares')::numeric OR (q>0 AND (px IS NULL OR px<=0 OR last_fill IS NULL)) THEN
         RAISE EXCEPTION 'Invalid terminal execution evidence';
     END IF;
+    -- Terminal local evidence can predate the commission callback. The persisted
+    -- execution is authoritative only when its account, ticker and request match.
+    SELECT coalesce(jsonb_agg(incoming.e || jsonb_build_object('commission',
+        coalesce(CASE WHEN f.commission>0 THEN f.commission END,
+                 CASE WHEN (old.e->>'commission')::numeric>0 THEN (old.e->>'commission')::numeric END,
+                 CASE WHEN (incoming.e->>'commission')::numeric>0
+                      THEN (incoming.e->>'commission')::numeric END))), '[]')
+        INTO evidence
+        FROM jsonb_array_elements(p->'executions') AS incoming(e)
+        LEFT JOIN public.ibkr_fills f ON f.exec_id=incoming.e->>'exec_id'
+            AND f.account_id=a.account_id AND f.ticker=a.ticker
+            AND f.side=CASE WHEN a.action='BUY' THEN 'BOT' ELSE 'SLD' END
+            AND f.order_ref='manual:'||a.request_id
+            AND f.shares=(incoming.e->>'shares')::numeric AND f.price=(incoming.e->>'price')::numeric
+        LEFT JOIN LATERAL (SELECT x AS e FROM jsonb_array_elements(a.executions) x
+                           WHERE x->>'exec_id'=incoming.e->>'exec_id') old ON true;
+    SELECT CASE WHEN count(*)>0 AND count(*)=count(e->>'commission')
+                THEN sum((e->>'commission')::numeric) END INTO fee
+        FROM jsonb_array_elements(evidence) e;
     SELECT * INTO pos FROM public.portfolio_positions WHERE ticker=a.ticker FOR UPDATE;
     IF a.action='BUY' AND q>0 THEN
         IF pos.ticker IS NOT NULL THEN RAISE EXCEPTION 'Purchase would merge another lot'; END IF;
@@ -80,7 +103,7 @@ BEGIN
              hwm_price,hwm_date,highest_unrealized_pct,closed_above_entry,scaled_out)
         VALUES (a.ticker,q,px,(p->>'first_fill')::timestamptz,'UI purchase '||a.request_id,'manual',
                 'MANUAL',a.management_policy,px,last_fill::date,0,false,false);
-        UPDATE public.portfolio_positions SET buy_commission=(p->>'commission')::numeric
+        UPDATE public.portfolio_positions SET buy_commission=fee
             WHERE ticker=a.ticker;
     ELSIF a.action='SELL' AND q>0 AND a.plan->'position' IS NOT NULL
           AND a.plan->'position' <> 'null'::jsonb THEN
@@ -101,12 +124,15 @@ BEGIN
                 round((px-basis)*q,2),round((px/basis-1)*100,2),
                 a.entry_origin,a.management_policy,'MANUAL',a.request_id,
                 CASE WHEN pos.buy_commission IS NULL THEN NULL ELSE pos.buy_commission*q/pos.shares END,
-                (p->>'commission')::numeric);
+                fee);
         IF remaining=0 THEN
             DELETE FROM public.portfolio_positions WHERE ticker=a.ticker;
         ELSE
-            -- Exclude this booked trim from a subsequent automatic close's fill window.
-            UPDATE public.portfolio_positions SET shares=remaining,scaled_out_at=last_fill,
+            -- IDs exclude only this trim, not another fill at the same timestamp.
+            -- Preserve any earlier automated scale-out's legacy time boundary.
+            UPDATE public.portfolio_positions SET shares=remaining,
+                manual_sell_exec_ids=manual_sell_exec_ids || ARRAY(
+                    SELECT e->>'exec_id' FROM jsonb_array_elements(evidence) e),
                 buy_commission=CASE WHEN buy_commission IS NULL THEN NULL
                     ELSE buy_commission*remaining/(remaining+q) END
                 WHERE ticker=a.ticker;
@@ -115,7 +141,7 @@ BEGIN
     -- External holdings with unknown acquisition history are retained in this
     -- audit, NOT fabricated as a dated trade with an invented realized return.
     UPDATE public.manual_order_audit SET state=p->>'state',filled=q,average_price=px,
-        commission=(p->>'commission')::numeric,executions=p->'executions',
+        commission=fee,executions=evidence,
         applied=true,completed_at=now() WHERE request_id=a.request_id;
     RETURN true;
 END $$;
@@ -169,3 +195,8 @@ SELECT CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns
     WHERE table_schema='public' AND table_name='manual_position_ownership' AND column_name='management_policy')
     AND (SELECT relrowsecurity FROM pg_class WHERE oid='public.manual_order_audit'::regclass)
     THEN 'OK: fixed policy and private audit' ELSE 'FAIL: policy/audit schema' END AS verification;
+SELECT CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='portfolio_positions' AND column_name='manual_sell_exec_ids')
+    AND EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='ibkr_fills' AND column_name='order_ref')
+    THEN 'OK: exact manual execution accounting' ELSE 'FAIL: execution identity columns' END AS verification;

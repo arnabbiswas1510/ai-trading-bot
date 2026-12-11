@@ -158,6 +158,8 @@ def create_schema(conn):
                           "protocol": "INTEGER NOT NULL DEFAULT 1", "booked": "INTEGER NOT NULL DEFAULT 0",
                           "cash_reserved": "INTEGER NOT NULL DEFAULT 1"},
         "mode_requests": {"protocol": "INTEGER NOT NULL DEFAULT 1"},
+        "manual_recovery": {"confirmed": "INTEGER NOT NULL DEFAULT 0",
+                            "executions": "TEXT NOT NULL DEFAULT '[]'"},
     }.items():
         existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         for column, definition in columns.items():

@@ -62,8 +62,8 @@ def sql():
                 net_profit_loss numeric GENERATED ALWAYS AS
                   (profit_loss-coalesce(buy_commission,0)-coalesce(sell_commission,0)) STORED
             );
-            CREATE TABLE ibkr_fills(exec_id text PRIMARY KEY);
         """)
+        run((ROOT / "migrations/20260801_add_ibkr_fills.sql").read_text())
         first = (ROOT / "migrations/20261211_manual_position_ownership.sql").read_text()
         second = (ROOT / "migrations/20261211_standalone_manual_trading.sql").read_text()
         run(first)
@@ -150,3 +150,177 @@ def test_late_fees_follow_execution_ids_and_split_entry_cost_over_sale_and_remai
     assert sql("SELECT buy_commission FROM portfolio_positions WHERE ticker='LATE'") == "6.0000000000000000"
     assert sql("SELECT buy_commission,sell_commission,net_profit_loss FROM trade_history "
                "WHERE manual_order_id='latesell'") == "4.0000000000000000|2|34.0000000000000000"
+
+
+def stored_fill(sql, request, ticker, action, *, exec_id=None, shares=2, price=100, fee=None,
+                account="TEST", reference=None, fill_time="2026-12-11T15:01:00Z"):
+    sql(f"""INSERT INTO ibkr_fills(exec_id,ticker,account_id,side,shares,price,fill_time,commission,order_ref)
+        VALUES('{exec_id or request}','{ticker}','{account}','{"BOT" if action=="BUY" else "SLD"}',
+            {shares},{price},'{fill_time}',{fee if fee is not None else 0},'manual:{reference or request}')
+        ON CONFLICT(exec_id) DO UPDATE SET commission=excluded.commission;""")
+
+
+@pytest.mark.parametrize("action", ["BUY", "SELL"])
+@pytest.mark.parametrize("callback_before_audit", [False, True])
+def test_prebooking_fee_callback_survives_stale_terminal_payload(sql, action, callback_before_audit):
+    ticker = f"RACE_{action}_{callback_before_audit}"
+    request = ticker.lower()
+    if action == "SELL":
+        sql(f"INSERT INTO portfolio_positions(ticker,shares,buy_price,buy_date,entry_origin) "
+            f"VALUES('{ticker}',10,90,'2026-12-11T15:00:00Z','AUTOMATED')")
+    plan = {"shares": 2, "initial_shares": 10,
+            "position": {"buy_date": "2026-12-11T15:00:00Z", "buy_price": 90}}
+    if not callback_before_audit:
+        audit(sql, request, ticker, action, "BOT", plan, entry="AUTOMATED")
+    stored_fill(sql, request, ticker, action, fee=2)
+    assert sql(f"SELECT sync_manual_commission('{request}',2)") == "0"
+    if callback_before_audit:
+        audit(sql, request, ticker, action, "BOT", plan, entry="AUTOMATED")
+    p = payload(request, 2, 100, commission=None)
+    assert sql(f"SELECT apply_manual_order({literal(p)})") == "t"
+    assert sql(f"SELECT commission,executions->0->>'commission' FROM manual_order_audit "
+               f"WHERE request_id='{request}'") == "2|2"
+    target, column, predicate = (("portfolio_positions", "buy_commission", f"ticker='{ticker}'")
+                                 if action == "BUY" else
+                                 ("trade_history", "sell_commission", f"manual_order_id='{request}'"))
+    assert sql(f"SELECT {column} FROM {target} WHERE {predicate}") == "2"
+    assert sql(f"SELECT sync_manual_commission('{request}',3)") == "1"
+    assert sql(f"SELECT apply_manual_order({literal(p)})") == "t"
+    assert float(sql(f"SELECT {column} FROM {target} WHERE {predicate}")) == 3
+
+
+@pytest.mark.parametrize("mismatch", ["account", "ticker", "reference", "side", "shares", "price"])
+def test_fee_lookup_requires_exact_execution_identity(sql, mismatch):
+    request = f"identity-{mismatch}"
+    ticker = f"IDENTITY_{mismatch}"
+    audit(sql, request, ticker, "BUY", "BOT", {"shares": 2})
+    stored_fill(sql, request, ticker if mismatch != "ticker" else "OTHER",
+                "SELL" if mismatch == "side" else "BUY", fee=99,
+                shares=1 if mismatch == "shares" else 2, price=101 if mismatch == "price" else 100,
+                account="OTHER" if mismatch == "account" else "TEST",
+                reference="OTHER" if mismatch == "reference" else request)
+    sql(f"SELECT apply_manual_order({literal(payload(request,2,100,commission=None))})")
+    assert sql(f"SELECT buy_commission IS NULL FROM portfolio_positions WHERE ticker='{ticker}'") == "t"
+
+
+def test_partial_fees_stay_unknown_until_every_execution_has_a_fee(sql):
+    request, ticker = "partial-fees", "PARTIAL_FEES"
+    audit(sql, request, ticker, "BUY", "BOT", {"shares": 4})
+    p = payload(request, 4, 100, commission=None)
+    p["executions"] = [{"exec_id": f"{request}-{i}", "shares": 2, "price": 100, "commission": None}
+                       for i in range(2)]
+    stored_fill(sql, request, ticker, "BUY", exec_id=f"{request}-0", fee=1)
+    stored_fill(sql, request, ticker, "BUY", exec_id=f"{request}-1")
+    sql(f"SELECT apply_manual_order({literal(p)})")
+    assert sql(f"SELECT commission IS NULL FROM manual_order_audit WHERE request_id='{request}'") == "t"
+    assert sql(f"SELECT buy_commission IS NULL FROM portfolio_positions WHERE ticker='{ticker}'") == "t"
+    assert sql(f"SELECT sync_manual_commission('{request}-1',2)") == "1"
+    assert sql(f"SELECT buy_commission FROM portfolio_positions WHERE ticker='{ticker}'") == "3.0000000000000000"
+
+
+def test_manual_trim_records_all_execution_ids_and_preserves_same_timestamp_close(sql):
+    from fills import sum_fill_commission
+    from tests.conftest import _RowQuery
+    from types import SimpleNamespace
+
+    ticker, request = "TRIM_FEES", "trim-fees"
+    sql(f"INSERT INTO portfolio_positions(ticker,shares,buy_price,buy_date,entry_origin) "
+        f"VALUES('{ticker}',10,90,'2026-12-11T14:00:00Z','AUTOMATED')")
+    plan = {"shares": 2, "initial_shares": 10,
+            "position": {"buy_date": "2026-12-11T14:00:00Z", "buy_price": 90}}
+    audit(sql, request, ticker, "SELL", "BOT", plan, entry="AUTOMATED")
+    sale = payload(request, 2, 100, commission=2)
+    sale["executions"] = [{"exec_id": f"trim-{i}", "shares": 1, "price": 100, "commission": 1}
+                          for i in range(2)]
+    for i in range(2):
+        stored_fill(sql, request, ticker, "SELL", exec_id=f"trim-{i}", shares=1, fee=1,
+                    fill_time=f"2026-12-11T15:0{i}:00Z")
+    sql(f"SELECT apply_manual_order({literal(sale)})")
+    assert sql(f"SELECT manual_sell_exec_ids FROM portfolio_positions WHERE ticker='{ticker}'") == "{trim-0,trim-1}"
+    stored_fill(sql, "close", ticker, "SELL", shares=8, fee=3)
+    stored_fill(sql, "other-account", ticker, "SELL", shares=8, fee=99, account="OTHER")
+    stored_fill(sql, "other-time", ticker, "SELL", shares=8, fee=99, fill_time="2026-12-10T15:01:00Z")
+    assert sql(f"SELECT scaled_out_at IS NULL FROM portfolio_positions WHERE ticker='{ticker}'") == "t"
+    # Real migration output drives the preserved lot boundary and exact-ID fee helper.
+    rows = json.loads(sql(f"""SELECT json_agg(f) FROM (
+        SELECT * FROM ibkr_fills WHERE ticker='{ticker}' AND account_id='TEST' AND side='SLD'
+        AND fill_time > (SELECT coalesce(scaled_out_at,buy_date) FROM portfolio_positions WHERE ticker='{ticker}')
+        AND NOT exec_id=ANY((SELECT manual_sell_exec_ids FROM portfolio_positions WHERE ticker='{ticker}')::text[])
+        ) f"""))
+    assert [r["exec_id"] for r in rows] == ["close"]
+    all_rows = json.loads(sql(f"SELECT json_agg(f) FROM ibkr_fills f WHERE ticker='{ticker}'"))
+    client = SimpleNamespace(table=lambda _: _RowQuery(all_rows))
+    fee = sum_fill_commission(client, ticker, "SLD", execution_ids=[r["exec_id"] for r in rows],
+                              account_id="TEST")
+    assert fee == 3
+    assert float(sql(f"SELECT sell_commission FROM trade_history WHERE manual_order_id='{request}'")) + fee == 5
+    assert sql(f"SELECT entry_origin,exit_origin FROM trade_history WHERE manual_order_id='{request}'") == "AUTOMATED|MANUAL"
+
+
+@pytest.mark.parametrize("action", ["BUY", "SELL"])
+def test_callback_fill_upsert_before_exec_details_and_audit_is_authoritative(sql, action):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from ib_insync import Execution, Fill, Stock, CommissionReport
+    from fills import persist_fill, update_fill_commission
+
+    class LocalFillClient:
+        def table(self, name):
+            assert name == "ibkr_fills"
+            return self
+
+        def upsert(self, values, on_conflict):
+            assert on_conflict == "exec_id"
+            columns = ",".join(values)
+            updates = ",".join(f"{key}=excluded.{key}" for key in values if key != "exec_id")
+            self.statement = (f"INSERT INTO ibkr_fills({columns}) SELECT {columns} FROM "
+                              f"jsonb_populate_record(NULL::ibkr_fills,{literal(values)}) "
+                              f"ON CONFLICT(exec_id) DO UPDATE SET {updates}")
+            return self
+
+        def update(self, values):
+            self.statement = f"UPDATE ibkr_fills SET commission={values['commission']}"
+            return self
+
+        def eq(self, column, value):
+            assert column == "exec_id"
+            self.statement += f" WHERE exec_id='{value}'"
+            return self
+
+        def rpc(self, name, args):
+            assert name == "sync_manual_commission"
+            self.statement = f"SELECT sync_manual_commission('{args['p_exec_id']}',{args['p_commission']})"
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=sql(self.statement))
+
+    request, ticker = f"earlycallback-{action}", f"EARLY_{action}"
+    client = LocalFillClient()
+    stamp = datetime(2026, 12, 11, 15, 1, tzinfo=timezone.utc)
+    fill = Fill(Stock(ticker, "SMART", "USD"), Execution(
+        execId=request, acctNumber="TEST", orderId=10, orderRef=f"manual:{request}",
+        side="BOT" if action == "BUY" else "SLD", shares=2, price=100, time=stamp),
+        CommissionReport(execId=request, commission=2, currency="USD"), stamp)
+    # This is the real commission callback's ordering, including recovery when
+    # the execDetails persistence has not yet created a row.
+    assert persist_fill(client, fill)
+    assert update_fill_commission(client, request, 2)
+    assert persist_fill(client, fill._replace(commissionReport=CommissionReport()))
+    assert sql(f"SELECT commission,order_ref FROM ibkr_fills WHERE exec_id='{request}'") == f"2.0|manual:{request}"
+    if action == "SELL":
+        sql(f"INSERT INTO portfolio_positions(ticker,shares,buy_price,buy_date) "
+            f"VALUES('{ticker}',2,90,'2026-12-11T15:00:00Z')")
+    audit(sql, request, ticker, action, "BOT", {"shares": 2, "initial_shares": 2,
+          "position": {"buy_date": "2026-12-11T15:00:00Z", "buy_price": 90}})
+    sql(f"SELECT apply_manual_order({literal(payload(request,2,100,commission=None))})")
+    assert float(sql(f"SELECT commission FROM manual_order_audit WHERE request_id='{request}'")) == 2
+
+
+def test_migration_rerun_preserves_existing_accounting_and_execution_evidence(sql):
+    def snapshot():
+        return [sql(f"SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]') FROM {table} t")
+                for table in ("portfolio_positions", "trade_history", "manual_order_audit", "ibkr_fills")]
+    before = snapshot()
+    assert "OK:" in sql((ROOT / "migrations/20261211_standalone_manual_trading.sql").read_text())
+    assert snapshot() == before

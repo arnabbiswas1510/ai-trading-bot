@@ -112,6 +112,18 @@ duplicate protective submissions. There is no atomic transaction spanning IBKR
 and Supabase; a cancellation, disconnection or competing external order can still
 require operator action.
 
+The local recovery record separately retains an acknowledged replacement and its
+verified execution IDs. If that replacement partially or fully fills while cloud
+accounting is unavailable, the retry checks that **original remainder minus those
+replacement fills equals current broker inventory**. Acknowledgement alone never
+excuses an unexplained inventory change or a missing protective order. Execution
+callbacks save this evidence locally before cloud I/O, so a cloud failure followed
+by broker-session loss does not erase it. No retry resubmits an uncertain replacement.
+The original manual sale is booked only for its own executions; replacement fills
+are persisted separately as AUTOMATED exits for normal reconciliation. A still-open
+partially filled protective exit can continue to require partial-fill reconciliation;
+its proceeds are never silently merged into the earlier manual sale.
+
 ## Durable ownership, accounting and recovery
 
 Supabase `manual_position_ownership` records immutable `entry_origin=MANUAL`
@@ -125,8 +137,12 @@ Broker executions carry explicit origin references for new automated buys,
 protective exits, and operator CLI orders. Reconciled exits inherit an origin
 only when all matched fills agree; old or unrecognized references stay unknown.
 Commission callbacks update the request audit and realized/remaining entry
-costs by execution ID even when fees arrive after order booking. Missing fees
-remain unknown, not zero.
+costs by execution ID even when fees arrive after order booking. Terminal booking
+also resolves fees already persisted in `ibkr_fills`, checking account, ticker,
+side, `order_ref`, shares and price. This covers callbacks arriving before the
+audit or between terminal detection and booking: stale local NULL fees cannot
+erase those known fees. Every execution must have a reported fee before an
+aggregate is presented as complete. Missing fees remain unknown, not zero.
 
 `manual_order_audit` records each submitted request's action, MANUAL order origin,
 original entry origin, policy, account, approved plan and actual execution IDs.
@@ -141,8 +157,13 @@ provisional until evidence exists.
 An external holding without a known acquisition date/cost history can be sold,
 but its sale remains in the audit rather than inventing a realized-profit trade.
 A position with conflicting ledger quantity must be reconciled first. Partial
-sales advance the remaining lot's accounted-sell cutoff so a later automatic
-close cannot count those executions twice.
+sales append their execution IDs to `portfolio_positions.manual_sell_exec_ids`,
+without moving the legacy automated scale-out timestamp. A later automatic close
+excludes precisely those IDs from proceeds and uses the **same remaining execution
+IDs** for fees, restricted to the selected account. A legitimate protective fill
+at the same timestamp as the manual trim is retained. Old lots keep their existing
+time-window behavior; when no exact closing executions or complete fees exist,
+the closing commission remains unknown.
 
 SQLite in the shared control volume retains request UUIDs, fixed-policy mirrors,
 execution-ID evidence, cash reservations and protective identities. The durable

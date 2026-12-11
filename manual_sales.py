@@ -120,6 +120,97 @@ def cancel_sale_protection(ib, plan):
         store.record_order_outcome(trade)
 
 
+def recovery_fill_evidence(fill, plan, known):
+    from manual_order_worker import number
+    from fills import extract_fill_commission
+    ex = fill.execution
+    if (ex.acctNumber, fill.contract.symbol, fill.contract.conId, ex.clientId, ex.orderId, ex.side) != (
+            plan["account"], plan["ticker"], plan["con_id"], known["client_id"], known["order_id"], "SLD"):
+        raise store.ManualOrderError("Replacement execution identity changed.")
+    shares, price = number(ex.shares), number(ex.price)
+    if not ex.execId or shares <= 0 or shares != shares.to_integral_value() or price <= 0:
+        raise store.ManualOrderError("Invalid replacement execution evidence.")
+    return {"exec_id": ex.execId, "ticker": plan["ticker"], "account_id": plan["account"],
+            "side": "SLD", "shares": float(shares), "price": float(price),
+            "fill_time": ex.time.isoformat(), "order_id": ex.orderId,
+            "order_ref": ex.orderRef, "order_origin": "AUTOMATED",
+            "commission": extract_fill_commission(fill)}
+
+
+def save_recovery_executions(request_id, items):
+    with store.transaction() as conn:
+        row = conn.execute("SELECT executions FROM manual_recovery WHERE request_id=?", (request_id,)).fetchone()
+        evidence = {f["exec_id"]: f for f in json.loads(row["executions"])}
+        for item in items:
+            old = evidence.get(item["exec_id"])
+            if old and any(old[k] != item[k] for k in item if k != "commission"):
+                raise store.ManualOrderError("Conflicting replacement execution ID.")
+            if old and item["commission"] is None:
+                item["commission"] = old["commission"]
+            evidence[item["exec_id"]] = item
+        conn.execute("UPDATE manual_recovery SET executions=? WHERE request_id=?",
+                     (json.dumps(list(evidence.values())), request_id))
+    return evidence
+
+
+def capture_recovery_fill(fill):
+    """Persist callbacks locally before cloud I/O, without claiming protection acknowledgement."""
+    ref = getattr(fill.execution, "orderRef", "")
+    if not isinstance(ref, str) or not ref.startswith("ui-protect:"):
+        return
+    with store.transaction(read_only=True) as conn:
+        known = conn.execute("SELECT * FROM ui_protection WHERE ref=?", (ref,)).fetchone()
+        rows = [dict(r) for r in conn.execute(
+            "SELECT m.id,m.plan,r.refs FROM manual_orders m JOIN manual_recovery r ON r.request_id=m.id "
+            "WHERE m.booked=0")]
+    for row in rows:
+        if ref in json.loads(row["refs"]):
+            if not known:
+                raise store.ManualOrderError("Replacement registry incomplete; recovery remains blocked.")
+            item = recovery_fill_evidence(fill, json.loads(row["plan"]), known)
+            save_recovery_executions(row["id"], [item])
+
+
+def recovery_executions(ib, row, plan, recovery, active):
+    """Keep positively identified replacement fills across broker-session loss."""
+    from manual_order_worker import reported_fill_quantity
+    expected = set(json.loads(recovery["refs"]))
+    with store.transaction(read_only=True) as conn:
+        registry = {r["ref"]: dict(r) for r in conn.execute("SELECT * FROM ui_protection")
+                    if r["ref"] in expected}
+        outcomes = {r["ref"]: dict(r) for r in conn.execute("SELECT * FROM ui_order_outcomes")
+                    if r["ref"] in expected}
+    if set(registry) != expected:
+        raise store.ManualOrderError("Replacement registry incomplete; recovery remains blocked.")
+    trades = [(t, False) for t in list(ib.trades()) + list(active)]
+    trades += [(t, True) for t in ib.reqCompletedOrders(apiOnly=False)]
+    matches = [(t, completed) for t, completed in trades if t.order.orderRef in expected]
+    if any(not store.registered_order(t) for t, _ in matches):
+        raise store.ManualOrderError("Replacement protection identity changed.")
+    candidates = list(ib.reqExecutions()) + [f for t, _ in matches for f in t.fills]
+    # Save executions even if a later inventory/status snapshot is still racing.
+    evidence = save_recovery_executions(row["id"], [
+        recovery_fill_evidence(f, plan, registry[f.execution.orderRef])
+        for f in candidates if f.execution.orderRef in expected])
+    for trade, completed in matches:
+        if trade.orderStatus.status not in ("Cancelled", "ApiCancelled", "Filled"):
+            continue
+        qty = sum(f["shares"] for f in evidence.values() if f["order_ref"] == trade.order.orderRef)
+        reported = reported_fill_quantity(trade, completed)
+        if reported is None or reported != qty:
+            raise store.ManualOrderError("Replacement terminal fill evidence incomplete.")
+        outcomes[trade.order.orderRef] = {
+            "status": trade.orderStatus.status, "filled": float(reported)}
+        with store.transaction() as conn:
+            conn.execute("INSERT INTO ui_order_outcomes VALUES(?,?,?) ON CONFLICT(ref) DO UPDATE "
+                         "SET status=excluded.status,filled=excluded.filled",
+                         (trade.order.orderRef, trade.orderStatus.status, float(reported)))
+    cancelled = {ref for ref, outcome in outcomes.items()
+                 if outcome["status"] in ("Cancelled", "ApiCancelled")
+                 and outcome["filled"] == sum(f["shares"] for f in evidence.values() if f["order_ref"] == ref)}
+    return evidence, cancelled
+
+
 def restore_sale_protection(ib, row, plan):
     """Recreate only the previewed protection for the broker-confirmed remainder."""
     from manual_order_worker import account
@@ -131,6 +222,34 @@ def restore_sale_protection(ib, row, plan):
             or account(ib) != plan["account"]):
         raise store.ManualOrderError("Recovery requires a durable, terminal sale in the selected account.")
     remaining = plan["initial_shares"] - row["filled"]
+    with store.transaction(read_only=True) as conn:
+        recovery = conn.execute("SELECT * FROM manual_recovery WHERE request_id=?", (row["id"],)).fetchone()
+    active = _active_sells(ib, plan["account"], plan["ticker"])
+    active = list({(t.order.clientId, t.order.orderId): t for t in active}.values())
+    if recovery:
+        expected = set(json.loads(recovery["refs"]))
+        evidence, cancelled = recovery_executions(ib, row, plan, recovery, active)
+        sold = sum(f["shares"] for f in evidence.values())
+        positions = [p for p in require_no_short_positions(ib, plan["account"])
+                     if p.contract.conId == plan["con_id"]]
+        quantity = sum(p.position for p in positions)
+        if sold > remaining or quantity != remaining - sold:
+            raise store.ManualOrderError("Sale outcome and broker inventory disagree; protection recovery blocked.")
+        active_refs = {t.order.orderRef for t in active}
+        if (active_refs <= expected and len(active_refs) == len(active)
+                and all(store.registered_order(t) and t.orderStatus.status in ("Submitted", "PreSubmitted")
+                        and t.order.tif == "GTC"
+                        and t.orderStatus.filled == sum(f["shares"] for f in evidence.values()
+                                                       if f["order_ref"] == t.order.orderRef)
+                        and t.order.totalQuantity - t.orderStatus.filled == quantity for t in active)
+                and ((quantity == 0 and not active)
+                     or (quantity > 0 and active and expected <= active_refs | cancelled))):
+            with store.transaction() as conn:
+                # Historical acknowledgement, separate from accounting. It never
+                # substitutes for fresh inventory/execution checks on a retry.
+                conn.execute("UPDATE manual_recovery SET confirmed=1 WHERE request_id=?", (row["id"],))
+            return
+        raise store.ManualOrderError("Replacement protection not confirmed; inspect IBKR. Never duplicate uncertain stops.")
     positions = [p for p in require_no_short_positions(ib, plan["account"])
                  if p.contract.conId == plan["con_id"]]
     quantity = sum(p.position for p in positions)
@@ -138,18 +257,6 @@ def restore_sale_protection(ib, row, plan):
         raise store.ManualOrderError("Sale outcome and broker inventory disagree; protection recovery blocked.")
     if remaining <= 0 or plan["management_policy"] != "BOT" or not plan["protection"]:
         return
-    active = _active_sells(ib, plan["account"], plan["ticker"])
-    with store.transaction(read_only=True) as conn:
-        recovery = conn.execute("SELECT refs FROM manual_recovery WHERE request_id=?", (row["id"],)).fetchone()
-    if recovery:
-        expected = set(json.loads(recovery[0]))
-        if ({t.order.orderRef for t in active} == expected
-                and len(active) == len(expected) and all(
-                    store.registered_order(t) and t.order.totalQuantity == remaining
-                    and t.orderStatus.status in ("Submitted", "PreSubmitted")
-                    and not t.orderStatus.filled for t in active)):
-            return
-        raise store.ManualOrderError("Replacement protection not confirmed; inspect IBKR. Never duplicate uncertain stops.")
     if active:
         raise store.ManualOrderError("Unexpected orders block protection restoration.")
     orders = []
@@ -162,7 +269,7 @@ def restore_sale_protection(ib, row, plan):
                       orderRef=f"ui-protect:{uuid4().hex}", orderId=ib.client.getReqId())
         orders.append(order)
     with store.transaction() as conn:
-        conn.execute("INSERT INTO manual_recovery VALUES(?,?)",
+        conn.execute("INSERT INTO manual_recovery(request_id,refs) VALUES(?,?)",
                      (row["id"], json.dumps([o.orderRef for o in orders])))
         for order in orders:
             conn.execute("INSERT INTO ui_protection VALUES(?,?,?,?,?,?,?)",
