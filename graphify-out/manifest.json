@@ -2600,8 +2600,8 @@
     "semantic_hash": ""
   },
   "manual_order_worker.py": {
-    "mtime": 1797006223.0191631,
-    "ast_hash": "ddc8016083f537910690e159fa8484e1",
+    "mtime": 1797006625.5262265,
+    "ast_hash": "62914c41a0e7865fd7be0d13f4186672",
     "semantic_hash": ""
   },
   "manual_orders.py": {
@@ -2620,8 +2620,8 @@
     "semantic_hash": ""
   },
   "tests/test_manual_orders.py": {
-    "mtime": 1797006132.906439,
-    "ast_hash": "ecd767b437e6c9e098e73785e637e9a8",
+    "mtime": 1797006679.1408565,
+    "ast_hash": "19a2dae196c7aed8f2a1f8e77fad5af5",
     "semantic_hash": ""
   },
   "decisions/2026-12-11_operator-orders-and-management-modes.md": {

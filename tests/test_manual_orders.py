@@ -8,7 +8,8 @@ import time
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from ib_insync import Stock, Order, LimitOrder
+from ib_insync import IB, Stock, Order, LimitOrder, OrderState, OrderStatus, Trade, Execution
+from ib_insync.util import UNSET_DOUBLE
 import pytest
 
 import manual_orders as store
@@ -550,3 +551,208 @@ def test_reservations_release_only_after_two_completed_subsequent_sessions(ready
     store.update(rid, "unknown")
     with store.transaction(read_only=True) as conn:
         assert worker.held_reservations(conn, datetime(2027, 1, 1, tzinfo=timezone.utc)) == plan["reserved_cents"]
+
+
+@pytest.fixture
+def submitted_manual_order(ready):
+    rid, plan = quote_preview()
+    store.update(rid, "working", account="TEST", order_id=100)
+    with store.transaction() as conn:
+        conn.execute("INSERT INTO manual_ownership VALUES('XYZ','TEST',10,?)", (rid,))
+        conn.execute("INSERT INTO ui_management(ticker) VALUES('XYZ')")
+    return rid, plan
+
+
+def completed_buy(rid, reported, executions, status="Cancelled"):
+    """Exercise the real offline callbacks used by reqCompletedOrders/reqExecutions."""
+    adapter = IB()
+    wrapper = adapter.wrapper
+    contract = Stock("XYZ", "SMART", "USD", conId=10)
+    order = LimitOrder("BUY", 9, 100, account="TEST", orderId=100, clientId=1,
+                       permId=900, orderRef=f"manual:{rid}", tif="IOC")
+    order.filledQuantity = reported
+    wrapper._results["completedOrders"] = []
+    wrapper.completedOrder(contract, order, OrderState(status=status))
+    wrapper._futures[7] = object()
+    wrapper._results[7] = []
+    for index, shares in enumerate(executions):
+        wrapper.execDetails(7, contract, Execution(
+            execId=f"exec-{index}", acctNumber="TEST", orderId=100, clientId=1, permId=900,
+            orderRef=order.orderRef, side="BOT", shares=shares, price=100 + index,
+            time=datetime(2026, 12, 10, 15, index, tzinfo=timezone.utc)))
+    trade = wrapper._results["completedOrders"][0]
+    assert trade.orderStatus.filled == 0  # Adapter default, NOT cumulative fills.
+    ib = broker(sum(executions))
+    ib.reqCompletedOrders.return_value = [trade]
+    ib.reqExecutions.return_value = list(wrapper._results[7])
+    ib.trades.return_value = adapter.trades()
+    return ib, trade
+
+
+@pytest.mark.parametrize("reported,executions,status,expected", [
+    (9, [4, 5], "Filled", "filled"),
+    (3, [1, 2], "Cancelled", "cancelled"),
+    (3, [1, 2], "ApiCancelled", "cancelled"),
+    (0, [], "Cancelled", "cancelled"),
+    (UNSET_DOUBLE, [], "Cancelled", "unknown"),
+    (None, [], "Cancelled", "unknown"),
+    (UNSET_DOUBLE, [1, 2], "Cancelled", "unknown"),
+    (3, [], "Cancelled", "unknown"),
+    (3, [1], "Cancelled", "unknown"),
+    (0, [1, 2], "Cancelled", "unknown"),
+    (2, [1, 2], "Cancelled", "unknown"),
+    (10, [4, 5], "Filled", "unknown"),
+    (3, [4, 5], "Cancelled", "unknown"),
+    (3, [1, 2], "Filled", "unknown"),
+    (-1, [], "Cancelled", "unknown"),
+    (0.5, [], "Cancelled", "unknown"),
+    (float("nan"), [], "Cancelled", "unknown"),
+    (float("inf"), [], "Cancelled", "unknown"),
+    (UNSET_DOUBLE, [4, 5], "Filled", "filled"),
+])
+def test_completed_buy_uses_adapter_quantity_and_execution_ids(
+        submitted_manual_order, reported, executions, status, expected):
+    rid, plan = submitted_manual_order
+    ib, trade = completed_buy(rid, reported, executions, status)
+    instance = worker.ManualOrderWorker(ib, MagicMock())
+    instance.reconcile()
+    result = store.status()["orders"][0]
+    assert result["state"] == expected
+    if expected in ("cancelled", "filled"):
+        assert result["filled"] == sum(executions)
+        with store.transaction(read_only=True) as conn:
+            row = conn.execute("SELECT * FROM ui_management WHERE ticker='XYZ'").fetchone()
+            if executions:
+                assert row["acquired_shares"] == sum(executions)
+                assert row["basis"] == pytest.approx(
+                    sum(shares * (100 + i) for i, shares in enumerate(executions)) / sum(executions))
+            else:
+                assert row["first_fill"] is None
+                assert worker.held_reservations(conn) == 0
+    # Both queries and trade.fills contain the same execution IDs; never double count.
+    assert len(trade.fills) == len(executions)
+    ib.placeOrder.assert_not_called()
+    ib.cancelOrder.assert_not_called()
+
+
+@pytest.mark.parametrize("live_filled,expected", [(3, "cancelled"), (0, "unknown"), (4, "unknown")])
+def test_completed_and_live_terminal_quantities_must_agree(submitted_manual_order, live_filled, expected):
+    rid, _ = submitted_manual_order
+    ib, completed = completed_buy(rid, 3, [1, 2])
+    live = Trade(completed.contract, LimitOrder(
+        "BUY", 9, 100, account="TEST", permId=900, orderId=100, orderRef=f"manual:{rid}"),
+        OrderStatus(status="Cancelled", filled=live_filled, permId=900),
+        list(completed.fills))
+    ib.trades.return_value = [live]
+    worker.ManualOrderWorker(ib, MagicMock()).reconcile()
+    assert store.status()["orders"][0]["state"] == expected
+
+
+@pytest.mark.parametrize("filled,executions,expected", [
+    (0, [], "cancelled"), (3, [1, 2], "cancelled"), (0, [1, 2], "unknown"),
+])
+def test_live_cancel_ack_is_quantity_evidence_even_without_completed_history(
+        submitted_manual_order, filled, executions, expected):
+    rid, _ = submitted_manual_order
+    ib, completed = completed_buy(rid, UNSET_DOUBLE, executions)
+    live = Trade(completed.contract, LimitOrder(
+        "BUY", 9, 100, account="TEST", orderId=100, clientId=1, permId=900,
+        orderRef=f"manual:{rid}"), OrderStatus(), list(completed.fills))
+    adapter = IB()
+    adapter.wrapper.trades[(1, 100)] = live
+    adapter.wrapper.orderStatus(100, "Cancelled", filled, 9 - filled, 100,
+                                900, 0, 100, 1, "")
+    ib.trades.return_value = adapter.trades()
+    ib.reqCompletedOrders.return_value = []
+    worker.ManualOrderWorker(ib, MagicMock()).reconcile()
+    assert store.status()["orders"][0]["state"] == expected
+
+
+def test_cached_completed_default_zero_is_not_a_live_zero_ack(submitted_manual_order):
+    rid, _ = submitted_manual_order
+    ib, _ = completed_buy(rid, UNSET_DOUBLE, [])
+    ib.reqCompletedOrders.return_value = []
+    worker.ManualOrderWorker(ib, MagicMock()).reconcile()
+    assert store.status()["orders"][0]["state"] == "unknown"
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing-id", "negative", "fractional", "bad-price"])
+def test_invalid_execution_evidence_cannot_finalize_buy(submitted_manual_order, mutation):
+    from copy import deepcopy
+    rid, _ = submitted_manual_order
+    ib, trade = completed_buy(rid, 3, [1, 2])
+    if mutation == "duplicate":
+        conflicting = deepcopy(trade.fills[0])
+        conflicting.execution.shares = 2
+        ib.reqExecutions.return_value.append(conflicting)
+    elif mutation == "missing-id":
+        trade.fills[0].execution.execId = ""
+    elif mutation == "negative":
+        trade.fills[0].execution.shares = -1
+    elif mutation == "fractional":
+        trade.fills[0].execution.shares = 0.5
+    else:
+        trade.fills[0].execution.price = 0
+    worker.ManualOrderWorker(ib, MagicMock()).reconcile()
+    assert store.status()["orders"][0]["state"] == "unknown"
+    with store.transaction(read_only=True) as conn:
+        assert conn.execute("SELECT first_fill FROM ui_management").fetchone()[0] is None
+
+
+def test_unknown_partial_buy_recovers_after_restart_without_resubmitting(submitted_manual_order):
+    rid, _ = submitted_manual_order
+    ib, _ = completed_buy(rid, 3, [1])
+    worker.ManualOrderWorker(ib, MagicMock()).reconcile()
+    assert store.status()["orders"][0]["state"] == "unknown"
+    recovered, _ = completed_buy(rid, 3, [1, 2])
+    recovered.trades.return_value = []  # No previous session's live Trade.
+    worker.ManualOrderWorker(recovered, MagicMock()).reconcile()
+    assert store.status()["orders"][0]["state"] == "cancelled"
+    assert store.status()["orders"][0]["filled"] == 3
+    recovered.reqCompletedOrders.return_value = []
+    recovered.reqExecutions.return_value = []
+    worker.ManualOrderWorker(recovered, MagicMock()).reconcile()
+    assert store.status()["orders"][0]["state"] == "cancelled"
+    ib.placeOrder.assert_not_called()
+    recovered.placeOrder.assert_not_called()
+
+
+def test_cancelled_buy_cannot_erase_previously_confirmed_fills(submitted_manual_order):
+    rid, _ = submitted_manual_order
+    store.update(rid, "partial", filled=3, avg_price=100)
+    ib, _ = completed_buy(rid, 0, [])
+    worker.ManualOrderWorker(ib, MagicMock()).reconcile()
+    result = store.status()["orders"][0]
+    assert result["state"] == "unknown"
+    assert result["filled"] == 3
+
+
+def test_live_partial_ioc_reaches_real_protection_adoption(submitted_manual_order, monkeypatch):
+    rid, _ = submitted_manual_order
+    mode_live()
+    ib, _ = completed_buy(rid, 3, [1, 2])
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
+    monkeypatch.setattr(worker, "executable_quote", lambda *a: (
+        Stock("XYZ", "SMART", "USD", conId=10), 10100))
+    import orders
+    monkeypatch.setattr(orders.ea, "get_ibkr_account", lambda *a: "TEST")
+    active = []
+    ib.reqAllOpenOrders.side_effect = lambda: list(active)
+    ib.openTrades.side_effect = lambda: list(active)
+    def place(contract, order):
+        order.clientId = 1
+        trade = Trade(contract, order, OrderStatus(status="Submitted"))
+        active.append(trade)
+        return trade
+    ib.placeOrder.side_effect = place
+    instance = worker.ManualOrderWorker(ib, lambda: client)
+    instance.reconcile()
+    instance.manage_live(client)
+    assert store.status()["orders"][0]["state"] == "cancelled"
+    assert not store.blocked_tickers()
+    assert len(active) == 2
+    assert all(t.order.action == "SELL" and t.order.totalQuantity == 3 for t in active)
+    assert {t.order.orderType for t in active} == {"STP", "TRAIL"}
+    with store.transaction(read_only=True) as conn:
+        store.require_stable(conn)  # Terminal outcome also releases the command queue.

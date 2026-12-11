@@ -10,6 +10,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from ib_insync import Stock, LimitOrder
+from ib_insync.util import UNSET_DOUBLE
 
 import manual_orders as store
 import trading_control
@@ -25,6 +26,23 @@ def number(value):
     if not result.is_finite() or abs(result) > Decimal("1000000000"):
         raise store.ManualOrderError("Broker returned missing or non-finite numeric data.")
     return result
+
+
+def reported_fill_quantity(trade, completed=False):
+    # completedOrder constructs a fresh OrderStatus whose filled=0 is only a
+    # default. Its actual cumulative quantity is decoded onto Order instead.
+    reported = getattr(trade.order, "filledQuantity", None)
+    # Completed trades also enter ib.trades(), including on subsequent polls.
+    # Unlike orderStatus callbacks, completedOrder does not populate status.permId.
+    completed = completed or bool(trade.order.permId and not trade.orderStatus.permId)
+    if not completed and reported in (None, UNSET_DOUBLE):
+        reported = getattr(trade.orderStatus, "filled", None)
+    if reported in (None, UNSET_DOUBLE):
+        return None
+    quantity = number(reported)
+    if quantity < 0 or quantity != quantity.to_integral_value():
+        raise store.ManualOrderError("Invalid broker fill quantity.")
+    return quantity
 
 
 def account(ib):
@@ -319,25 +337,43 @@ class ManualOrderWorker:
                 "SELECT * FROM manual_orders WHERE state IN ('submitting','working','partial','unknown')")]
         if not rows:
             return
-        trades = list(self.ib.reqAllOpenOrders()) + list(self.ib.trades())
-        trades += list(self.ib.reqCompletedOrders(apiOnly=False))
+        trades = [(t, False) for t in list(self.ib.reqAllOpenOrders()) + list(self.ib.trades())]
+        trades += [(t, True) for t in self.ib.reqCompletedOrders(apiOnly=False)]
         executions = self.ib.reqExecutions()
         for row in rows:
             plan = json.loads(row["plan"])
             ref = f"manual:{row['id']}"
-            matches = [t for t in trades if t.order.orderRef == ref and t.order.account == row["account"]
+            matches = [(t, completed) for t, completed in trades
+                       if t.order.orderRef == ref and t.order.account == row["account"]
                        and t.contract.conId == plan["con_id"]]
-            fills = {f.execution.execId: f for f in executions
-                     if f.execution.orderRef == ref and f.execution.acctNumber == row["account"]
-                     and f.contract.conId == plan["con_id"] and f.execution.side == "BOT"}
-            for trade in matches:
-                for fill in trade.fills:
-                    if fill.execution.acctNumber == row["account"] and fill.execution.side == "BOT":
-                        fills[fill.execution.execId] = fill
-            qty = sum(float(number(f.execution.shares)) for f in fills.values())
-            avg = (sum(float(number(f.execution.price)) * float(number(f.execution.shares))
-                       for f in fills.values()) / qty) if qty else None
-            statuses = {t.orderStatus.status for t in matches}
+            fills = {}
+            try:
+                candidates = list(executions) + [f for t, _ in matches for f in t.fills]
+                for fill in candidates:
+                    execution = fill.execution
+                    if (execution.orderRef != ref or execution.acctNumber != row["account"]
+                            or fill.contract.conId != plan["con_id"] or execution.side != "BOT"):
+                        continue
+                    shares, price = number(execution.shares), number(execution.price)
+                    if not execution.execId or shares <= 0 or shares != shares.to_integral_value() or price <= 0:
+                        raise store.ManualOrderError("Invalid execution evidence.")
+                    old = fills.get(execution.execId)
+                    if old and (number(old.execution.shares), number(old.execution.price)) != (shares, price):
+                        raise store.ManualOrderError("Conflicting execution ID.")
+                    fills[execution.execId] = fill
+                qty = sum((float(number(f.execution.shares)) for f in fills.values()), 0.0)
+                avg = (sum(float(number(f.execution.price)) * float(number(f.execution.shares))
+                           for f in fills.values()) / qty) if qty else None
+                terminal_counts = [reported_fill_quantity(t, completed) for t, completed in matches
+                                   if t.orderStatus.status in ("Filled", "Cancelled", "ApiCancelled")]
+                if (qty > plan["shares"] or qty < row["filled"]
+                        or any(count is not None and count != qty for count in terminal_counts)
+                        or any(t.orderStatus.status == "Filled" and qty != plan["shares"] for t, _ in matches)):
+                    raise store.ManualOrderError("Conflicting or incomplete fill evidence.")
+            except store.ManualOrderError:
+                store.update(row["id"], "unknown", "Conflicting or incomplete fill evidence; reconcile in IBKR.")
+                continue
+            statuses = {t.orderStatus.status for t, _ in matches}
             values = {"filled": max(qty, row["filled"]), "avg_price": avg or row["avg_price"]}
             if qty and avg and qty >= row["filled"]:
                 first = min(f.execution.time for f in fills.values()).isoformat()
@@ -345,15 +381,12 @@ class ManualOrderWorker:
                     conn.execute("UPDATE ui_management SET first_fill=COALESCE(first_fill,?),basis=?,"
                                  "acquired_shares=?,peak=MAX(peak,?) WHERE ticker=?",
                                  (first, avg, qty, avg, row["ticker"]))
-            if qty > plan["shares"] or (qty and (not qty.is_integer() or not avg or avg <= 0)):
-                store.update(row["id"], "unknown", "Conflicting fill evidence; reconcile in IBKR.", **values)
-            elif qty == plan["shares"]:
+            if qty == plan["shares"]:
                 store.update(row["id"], "filled", "All shares confirmed by executions.",
                              terminal_at=time.time(), **values)
             elif statuses & {"Cancelled", "ApiCancelled"}:
                 # Cancellation alone cannot prove missed fills across reconnects.
-                terminal = [t for t in matches if t.orderStatus.status in ("Cancelled", "ApiCancelled")]
-                if all(t.orderStatus.filled == qty for t in terminal) and qty >= row["filled"]:
+                if any(count is not None for count in terminal_counts):
                     store.update(row["id"], "cancelled", "Broker cancelled the unfilled remainder; filled shares follow their confirmed management authority.",
                                  terminal_at=time.time(), **values)
                 else:
