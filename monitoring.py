@@ -17,7 +17,11 @@ import intraday_capture as capture
 import trading_control
 import exit_shadow_store
 
+from manual_orders import guarded_sell
+
+
 @capture.capture_phase("monitor")
+@guarded_sell
 def monitor_portfolio_intraday(ib: IB):
     """Monitors open positions: updates hwm_date, self-heals trailing stops,
     applies the MA exit, and runs EOD plateau rotation."""
@@ -28,6 +32,9 @@ def monitor_portfolio_intraday(ib: IB):
     try:
         portfolio_res = client.table("portfolio_positions").select("*").execute()
         positions = portfolio_res.data or []
+        from manual_orders import blocked_tickers
+        manual = blocked_tickers()
+        positions = [pos for pos in positions if pos["ticker"] not in manual]
         capture.emit("source_snapshot", table="portfolio_positions", phase="monitor",
                      positions=positions, received_at=capture.now())
         capture.observe_portfolio(ib, positions, "monitor")

@@ -1,0 +1,552 @@
+"""Offline tests only: all broker and cloud dependencies are fakes."""
+from datetime import datetime, timezone
+from types import SimpleNamespace as NS
+from unittest.mock import MagicMock
+from uuid import uuid4
+import json
+import time
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from ib_insync import Stock, Order, LimitOrder
+import pytest
+
+import manual_orders as store
+import manual_order_worker as worker
+import position_management as management
+import trading_control
+from backend.manual_orders_api import router
+from broker_positions import BrokerPositionError, cancel_confirmed_sells, submit_sell_orders
+
+
+@pytest.fixture
+def ready(monkeypatch):
+    trading_control.set_entries_enabled(False)
+    store.service_status("ready", [], ready=True)
+    monkeypatch.setenv("IBKR_ACCOUNT", "TEST")
+
+
+def claim(ticker="XYZ", managed=False):
+    request_id = str(uuid4())
+    with store.transaction() as conn:
+        conn.execute("INSERT INTO manual_ownership VALUES(?,?,?,?)", (ticker, "TEST", 10, request_id))
+        conn.execute("INSERT INTO ui_management(ticker,managed,peak,first_fill,basis,acquired_shares) "
+                     "VALUES(?,?,100,'2026-12-10T15:00:00+00:00',100,10)", (ticker, int(managed)))
+    return request_id
+
+
+def broker(shares=10):
+    ib = MagicMock()
+    ib.isConnected.return_value = True
+    ib.managedAccounts.return_value = ["TEST"]
+    ib.client.clientId = 1
+    ib.client.getReqId.side_effect = iter(range(100, 1000))
+    contract = Stock("XYZ", "SMART", "USD", conId=10)
+    ib.reqPositions.return_value = [NS(account="TEST", contract=contract, position=shares, avgCost=100)]
+    ib.reqAllOpenOrders.return_value = []
+    ib.openTrades.return_value = []
+    ib.trades.return_value = []
+    ib.reqCompletedOrders.return_value = []
+    ib.reqExecutions.return_value = []
+    ib.accountValues.return_value = [NS(account="TEST", tag=tag, currency="USD", value="10000")
+                                     for tag in ("SettledCash", "TotalCashValue", "AvailableFunds", "NetLiquidation")]
+    ib.accountValues.return_value.append(NS(account="TEST", tag="GrossPositionValue", currency="USD", value="0"))
+    ib.whatIfOrder.return_value = NS(maxCommission="1", commissionCurrency="USD", warningText="")
+    return ib
+
+
+def protective(ib, *, ref="ui-protect:test", quantity=10, status="Submitted", order_type="STP"):
+    order = Order(action="SELL", totalQuantity=quantity, orderType=order_type, account="TEST",
+                  orderId=15, clientId=1, orderRef=ref, tif="GTC")
+    trade = NS(order=order, contract=Stock("XYZ", "SMART", "USD", conId=10),
+               orderStatus=NS(status=status, filled=0), fills=[])
+    ib.reqAllOpenOrders.return_value = [trade]
+    ib.openTrades.return_value = [trade]
+    ib.trades.return_value = [trade]
+    return trade
+
+
+def register(trade):
+    o = trade.order
+    with store.transaction() as conn:
+        conn.execute("INSERT INTO ui_protection VALUES(?,?,?,?,?,?,?)",
+                     (o.orderRef, "XYZ", o.account, 10, o.orderId, o.clientId, o.orderType))
+
+
+def mode_live():
+    with store.transaction() as conn:
+        conn.execute("UPDATE management_mode SET mode='LIVE'")
+
+
+def quote_preview(ticker="XYZ", mode="CALIBRATING"):
+    rid = str(uuid4())
+    store.request_quote(rid, ticker, "1000", False)
+    plan = {"account": "TEST", "account_hint": "TEST", "con_id": 10, "ticker": ticker,
+            "shares": 9, "limit_cents": 10000, "reserved_cents": 91000,
+            "budget_cents": 100000, "fee_buffer_cents": 1000,
+            "available_cents": 1000000, "expires": time.time() + 60, "mode": mode}
+    store.update(rid, "preview", plan=json.dumps(plan))
+    return rid, plan
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1", "0", "1.001", "1e9", "9999999999", 1, None, " 5"])
+def test_invalid_money_is_rejected(value):
+    with pytest.raises(store.ManualOrderError):
+        store.money(value)
+
+
+def test_uuid_is_idempotent_and_payload_binding_is_enforced(ready):
+    rid = str(uuid4())
+    first = store.request_quote(rid, "spy", "100", False)
+    assert store.request_quote(rid, "SPY", "100.00", False) == first
+    with pytest.raises(store.ManualOrderError, match="different"):
+        store.request_quote(rid, "SPY", "101", False)
+    with pytest.raises(store.ManualOrderError, match="current request"):
+        store.request_quote(str(uuid4()), "QQQ", None, True)
+
+
+def test_no_capability_no_commands_and_automation_off_is_required():
+    with pytest.raises(store.ManualOrderError):
+        store.request_quote(str(uuid4()), "SPY", "100", False)
+    trading_control.set_entries_enabled(False)
+    store.service_status("Offline agent", ready=False)
+    with pytest.raises(store.ManualOrderError, match="not ready"):
+        store.request_quote(str(uuid4()), "SPY", "100", False)
+
+
+def test_expired_preview_and_changed_mode_are_rejected(ready):
+    rid, plan = quote_preview()
+    mode_live()
+    with pytest.raises(store.ManualOrderError, match="Mode changed"):
+        store.confirm(rid, "BUY WITH AUTOMATIC EXITS")
+    plan.update(mode="LIVE", expires=0)
+    store.update(rid, "preview", plan=json.dumps(plan))
+    with pytest.raises(store.ManualOrderError, match="expired"):
+        store.confirm(rid, "BUY WITH AUTOMATIC EXITS")
+
+
+def test_confirmation_is_mode_specific_idempotent_and_never_toggles_buy_permission(ready):
+    rid, _ = quote_preview()
+    with pytest.raises(store.ManualOrderError, match="acknowledgement"):
+        store.confirm(rid, "BUY WITH AUTOMATIC EXITS")
+    assert store.confirm(rid, "BUY WITHOUT AUTOMATIC EXITS")["state"] == "confirmed"
+    assert store.confirm(rid, "BUY WITHOUT AUTOMATIC EXITS")["state"] == "confirmed"
+    assert not trading_control.get_status()["live_entries_enabled"]
+    with pytest.raises(trading_control.ControlUnavailable):
+        trading_control.set_entries_enabled(True)
+
+
+def test_manual_claim_guards_all_low_level_sell_writes(ready):
+    claim()
+    ib = broker()
+    with pytest.raises(BrokerPositionError, match="operator-owned"):
+        cancel_confirmed_sells(ib, "TEST", "XYZ")
+    with pytest.raises(BrokerPositionError, match="operator-owned"):
+        submit_sell_orders(ib, ib.reqPositions.return_value[0].contract,
+                           [Order(action="SELL", totalQuantity=10, account="TEST")], "TEST")
+    ib.placeOrder.assert_not_called()
+    ib.cancelOrder.assert_not_called()
+
+
+def test_live_managed_ui_can_sell_but_unrelated_sell_never_cancelled(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    protective(ib, ref="operator")
+    with pytest.raises(BrokerPositionError, match="non-bot"):
+        cancel_confirmed_sells(ib, "TEST", "XYZ")
+    ib.cancelOrder.assert_not_called()
+    store.require_bot_owned("LEGACY")
+
+
+def test_bot_order_identity_is_durable_before_broker_submission(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    def placed(contract, order):
+        with store.transaction(read_only=True) as conn:
+            row = conn.execute("SELECT * FROM ui_protection WHERE ref=?", (order.orderRef,)).fetchone()
+            assert row["order_id"] == order.orderId
+        return NS(order=order)
+    ib.placeOrder.side_effect = placed
+    order = Order(action="SELL", totalQuantity=10, account="TEST", orderType="STP")
+    submit_sell_orders(ib, ib.reqPositions.return_value[0].contract, [order], "TEST")
+    assert order.orderRef.startswith("ui-protect:")
+
+
+def test_missing_cloud_marker_is_not_an_empty_ownership_table(ready):
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
+    with pytest.raises(store.ManualOrderError, match="capability"):
+        worker.restore_ownership(client)
+
+
+def test_budget_uses_smallest_cash_tag_and_rejects_unreserved_open_orders(ready):
+    ib = broker(0)
+    ib.accountValues.return_value[0].value = "1200"
+    _, cash = worker.broker_snapshot(ib, "TEST")
+    assert cash == 120000
+    protective(ib, ref="unrelated")
+    with pytest.raises(store.ManualOrderError, match="Open|open"):
+        worker.broker_snapshot(ib, "TEST")
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1", "0"])
+def test_bad_or_nonpositive_cash_cannot_authorize_buy(ready, value):
+    ib = broker(0)
+    ib.accountValues.return_value[0].value = value
+    with pytest.raises(store.ManualOrderError):
+        worker.broker_snapshot(ib, "TEST")
+
+
+def test_whole_share_remaining_cash_and_commission_buffer(ready, monkeypatch):
+    ib = broker(0)
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
+    monkeypatch.setattr(worker, "market_open", lambda: None)
+    monkeypatch.setattr(worker, "executable_quote", lambda *a: (Stock("XYZ", "SMART", "USD", conId=10), 12345))
+    plan, _ = worker.make_plan(ib, client, {"ticker": "XYZ", "allocation": None})
+    assert plan["shares"] == 80
+    assert plan["reserved_cents"] <= 1000000
+    assert plan["reserved_cents"] + 12345 > 1000000
+    assert plan["fee_buffer_cents"] == 10000
+    ib.placeOrder.assert_not_called()
+
+
+def test_submission_fence_survives_unknown_broker_response_and_is_not_replayed(ready, monkeypatch):
+    rid, plan = quote_preview()
+    store.confirm(rid, "BUY WITHOUT AUTOMATIC EXITS")
+    ib = broker(0)
+    ib.placeOrder.side_effect = TimeoutError("lost response")
+    client = MagicMock()
+    monkeypatch.setattr(worker, "make_plan", lambda *a: (plan, Stock("XYZ", "SMART", "USD", conId=10)))
+    instance = worker.ManualOrderWorker(ib, lambda: client)
+    with store.transaction(read_only=True) as conn:
+        row = dict(conn.execute("SELECT * FROM manual_orders WHERE id=?", (rid,)).fetchone())
+    instance.process(client, row)
+    assert store.status()["orders"][0]["state"] == "unknown"
+    assert store.owned_tickers() == {"XYZ"}
+    instance.reconcile()
+    assert store.status()["orders"][0]["state"] == "unknown"
+    assert ib.placeOrder.call_count == 1
+    assert ib.placeOrder.call_args.args[1].tif == "IOC"
+
+
+def test_changed_price_rejects_before_claim_or_broker_write(ready, monkeypatch):
+    rid, plan = quote_preview()
+    store.confirm(rid, "BUY WITHOUT AUTOMATIC EXITS")
+    ib, client = broker(0), MagicMock()
+    monkeypatch.setattr(worker, "make_plan", lambda *a: (dict(plan, limit_cents=10001), None))
+    instance = worker.ManualOrderWorker(ib, lambda: client)
+    with store.transaction(read_only=True) as conn:
+        row = dict(conn.execute("SELECT * FROM manual_orders WHERE id=?", (rid,)).fetchone())
+    instance.process(client, row)
+    assert store.status()["orders"][0]["state"] == "rejected"
+    assert not store.owned_tickers()
+    ib.placeOrder.assert_not_called()
+
+
+def test_mode_preview_never_calls_broker_writes_and_confirm_freezes_only_ui(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    rid = str(uuid4())
+    store.request_mode(rid, "CALIBRATING")
+    management.process(ib, MagicMock())
+    assert store.status()["transitions"][0]["state"] == "preview"
+    assert not store.blocked_tickers()
+    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
+    assert store.blocked_tickers() == {"XYZ"}
+    store.require_bot_owned("LEGACY")
+    ib.placeOrder.assert_not_called()
+    ib.cancelOrder.assert_not_called()
+    assert store.status()["mode"]["mode"] == "LIVE"
+
+
+def test_calibrating_cancels_only_confirmed_bot_protection_then_marks_applied(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    bot = protective(ib)
+    register(bot)
+    unrelated = NS(order=Order(action="SELL", totalQuantity=1, orderType="LMT", account="TEST",
+                              clientId=9, orderId=99, orderRef="human", tif="GTC"),
+                   contract=bot.contract, orderStatus=NS(status="Submitted", filled=0), fills=[])
+    ib.reqAllOpenOrders.return_value.append(unrelated)
+    ib.openTrades.return_value = list(ib.reqAllOpenOrders.return_value)
+    def cancel(order):
+        bot.orderStatus.status = "Cancelled"
+        ib.reqAllOpenOrders.return_value = [unrelated]
+        ib.openTrades.return_value = [unrelated]
+    ib.cancelOrder.side_effect = cancel
+    rid = str(uuid4())
+    store.request_mode(rid, "CALIBRATING")
+    management.process(ib, MagicMock())
+    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
+    management.process(ib, MagicMock())
+    assert store.status()["transitions"][0]["state"] == "applied"
+    assert store.status()["mode"]["mode"] == "CALIBRATING"
+    ib.cancelOrder.assert_called_once_with(bot.order)
+    assert not trading_control.get_status()["live_entries_enabled"]
+
+
+def test_cancel_fill_race_blocks_completion_and_requires_new_confirmation(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    trade = protective(ib)
+    register(trade)
+    def cancel(order):
+        trade.orderStatus.status = "Filled"
+        trade.orderStatus.filled = 10
+    ib.cancelOrder.side_effect = cancel
+    rid = str(uuid4())
+    store.request_mode(rid, "CALIBRATING")
+    management.process(ib, MagicMock())
+    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
+    management.process(ib, MagicMock())
+    assert store.status()["transitions"][0]["state"] == "blocked"
+    assert store.status()["mode"]["mode"] == "LIVE"
+    assert store.blocked_tickers() == {"XYZ"}
+    management.process(ib, MagicMock())
+    assert ib.cancelOrder.call_count == 1
+    assert store.request_mode(str(uuid4()), "CALIBRATING")["state"] == "quote_requested"
+
+
+def test_startup_never_cancels_and_missing_snapshot_cannot_complete(ready):
+    claim()
+    ib = broker()
+    protective(ib)
+    management.process(ib, MagicMock())
+    ib.cancelOrder.assert_not_called()
+    ib.reqAllOpenOrders.return_value = None
+    with pytest.raises(store.ManualOrderError, match="Incomplete"):
+        management.snapshot(ib)
+
+
+def test_live_transition_requires_all_protections_and_never_enables_buys(ready, monkeypatch):
+    claim()
+    ib = broker()
+    rid = str(uuid4())
+    store.request_mode(rid, "LIVE")
+    management.process(ib, MagicMock())
+    store.confirm_mode(rid, "ENABLE AUTOMATIC EXITS")
+    adopt = MagicMock(side_effect=store.ManualOrderError("protection not confirmed"))
+    monkeypatch.setattr(management, "adopt", adopt)
+    management.process(ib, MagicMock())
+    assert store.status()["mode"]["mode"] == "CALIBRATING"
+    assert store.status()["transitions"][0]["state"] == "blocked"
+    assert store.blocked_tickers() == {"XYZ"}
+    assert not trading_control.get_status()["live_entries_enabled"]
+
+
+def test_empty_live_transition_is_durable_but_still_no_auto_buys(ready):
+    ib = broker(0)
+    rid = str(uuid4())
+    store.request_mode(rid, "LIVE")
+    management.process(ib, MagicMock())
+    store.confirm_mode(rid, "ENABLE AUTOMATIC EXITS")
+    management.process(ib, MagicMock())
+    store.initialize()
+    assert store.status()["mode"]["mode"] == "LIVE"
+    assert not trading_control.get_status()["live_entries_enabled"]
+    ib.placeOrder.assert_not_called()
+
+
+def test_authenticated_routes_and_separate_token(ready, monkeypatch):
+    app = FastAPI()
+    app.include_router(router)
+    api = TestClient(app)
+    token = "offline-test-operator-key-not-a-secret-1234"
+    monkeypatch.setenv("MANUAL_ORDER_TOKEN", token)
+    assert api.get("/api/manual-orders").status_code == 403
+    headers = {"Authorization": "Bearer " + token}
+    response = api.get("/api/manual-orders", headers=headers)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert api.post("/api/manual-orders", headers=headers, json={
+        "request_id": str(uuid4()), "ticker": "SPY", "remaining": "false", "allocation": "100",
+    }).status_code == 422
+    monkeypatch.setenv("TRADING_CONTROL_TOKEN", token)
+    assert api.get("/api/manual-orders", headers=headers).status_code == 503
+
+
+def test_stale_command_heartbeat_does_not_expire_protective_authority(ready):
+    with store.transaction() as conn:
+        conn.execute("UPDATE manual_service SET updated=0")
+    store.require_bot_owned("LEGACY")
+    with pytest.raises(store.ManualOrderError, match="not ready"):
+        store.request_quote(str(uuid4()), "SPY", "100", False)
+    trading_control.set_entries_enabled(True)
+    with trading_control.entry_submission():
+        pass
+    store.ownership_verified(False)
+    with pytest.raises(store.ManualOrderError, match="unverified"):
+        store.require_bot_owned("LEGACY")
+    with pytest.raises(trading_control.EntryDisabled, match="unverified"):
+        with trading_control.entry_submission():
+            pytest.fail("unverified ownership must also prevent new automatic risk")
+
+
+def test_equity_minus_gross_caps_cash_inflated_by_unsettled_external_purchase(ready):
+    ib = broker(0)
+    ib.accountValues.return_value[-1].value = "9000"
+    assert worker.broker_snapshot(ib, "TEST")[1] == 100000
+
+
+def test_live_cannot_complete_with_orphan_bot_stop_on_flat_position(ready):
+    claim()
+    ib = broker(0)
+    trade = protective(ib)
+    register(trade)
+    rid = str(uuid4())
+    store.request_mode(rid, "LIVE")
+    management.process(ib, MagicMock())
+    store.confirm_mode(rid, "ENABLE AUTOMATIC EXITS")
+    management.process(ib, MagicMock())
+    assert store.status()["transitions"][0]["state"] == "blocked"
+    assert store.status()["mode"]["mode"] == "CALIBRATING"
+    ib.cancelOrder.assert_not_called()
+    ib.placeOrder.assert_not_called()
+
+
+def test_real_adoption_primitives_use_fill_cost_age_and_registered_oca(ready, monkeypatch):
+    request_id = claim()
+    ib, client = broker(), MagicMock()
+    # Broker averageCost is deliberately wrong: acquisition fills are the basis.
+    ib.reqPositions.return_value[0].avgCost = 180
+    client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
+    monkeypatch.setattr(worker, "executable_quote", lambda *a: (
+        Stock("XYZ", "SMART", "USD", conId=10), 10100))
+    import orders
+    monkeypatch.setattr(orders.ea, "get_ibkr_account", lambda *a: "TEST")
+    active = []
+    ib.reqAllOpenOrders.side_effect = lambda: list(active)
+    ib.openTrades.side_effect = lambda: list(active)
+    def place(contract, order):
+        order.clientId = ib.client.clientId
+        trade = NS(contract=contract, order=order,
+                   orderStatus=NS(status="Submitted", filled=0), fills=[])
+        active.append(trade)
+        return trade
+    ib.placeOrder.side_effect = place
+    management.adopt(ib, client, {"ticker": "XYZ", "shares": 10, "con_id": 10, "orders": []})
+    row = client.table.return_value.upsert.call_args.args[0]
+    assert row["buy_price"] == 100
+    assert row["buy_date"] == "2026-12-10T15:00:00+00:00"
+    assert row["buy_reason"] == f"UI purchase {request_id}"
+    assert row["closed_above_entry"] is False
+    assert row["hwm_price"] == 101
+    assert ib.placeOrder.call_count == 2
+    assert {t.order.orderType for t in active} == {"STP", "TRAIL"}
+    assert all(t.order.orderRef.startswith("ui-protect:") for t in active)
+    assert active[0].order.ocaGroup == active[1].order.ocaGroup
+    assert active[0].order.transmit is False
+    assert active[1].order.transmit is True
+    # Direct adoption prepares protection; only the enclosing verified mode
+    # completion may change management authority.
+    assert "XYZ" in store.blocked_tickers()
+
+
+def test_partial_fill_already_in_confirmed_scope_can_cancel_remaining_protection(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker(8)
+    trade = protective(ib)
+    trade.orderStatus.filled = 2
+    register(trade)
+    def cancel(order):
+        trade.orderStatus.status = "Cancelled"
+        ib.reqAllOpenOrders.return_value = []
+        ib.openTrades.return_value = []
+    ib.cancelOrder.side_effect = cancel
+    rid = str(uuid4())
+    store.request_mode(rid, "CALIBRATING")
+    management.process(ib, MagicMock())
+    assert store.status()["transitions"][0]["scope"][0]["orders"][0]["filled"] == 2
+    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
+    management.process(ib, MagicMock())
+    assert store.status()["transitions"][0]["state"] == "applied"
+    ib.cancelOrder.assert_called_once()
+
+
+def test_missing_cancel_acknowledgement_never_completes_mode(ready, monkeypatch):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    trade = protective(ib)
+    register(trade)
+    rid = str(uuid4())
+    store.request_mode(rid, "CALIBRATING")
+    management.process(ib, MagicMock())
+    store.confirm_mode(rid, "CANCEL BOT PROTECTION")
+    ticks = iter([0, 11])
+    monkeypatch.setattr(management.time, "monotonic", lambda: next(ticks))
+    management.process(ib, MagicMock())
+    assert store.status()["transitions"][0]["state"] == "blocked"
+    assert store.status()["mode"]["mode"] == "LIVE"
+    assert store.blocked_tickers() == {"XYZ"}
+
+
+def test_ui_monitor_never_scales_sells_rotates_or_repairs_in_calibrating(ready):
+    claim()
+    from tests.test_prove_it_stop import _make_pos, _make_ib, _make_sb, _run, BD_DAY0
+    from unittest.mock import patch
+    import execution_agent as ea
+    pos = _make_pos(buy_date=BD_DAY0, closed_above_entry=False)
+    pos["ticker"] = "XYZ"
+    with patch.object(ea, "place_protective_stops") as stops, \
+         patch.object(ea, "execute_scale_out") as scale, \
+         patch.object(ea, "run_market_open_buys") as rotation:
+        sell, arm = _run(_make_ib([pos]), _make_sb([pos]), 90)
+    sell.assert_not_called()
+    arm.assert_not_called()
+    stops.assert_not_called()
+    scale.assert_not_called()
+    rotation.assert_not_called()
+
+
+def test_order_reference_alone_cannot_authorize_cancel(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    trade = protective(ib)
+    register(trade)
+    trade.order.orderId += 1
+    with pytest.raises(BrokerPositionError, match="non-bot"):
+        cancel_confirmed_sells(ib, "TEST", "XYZ")
+    ib.cancelOrder.assert_not_called()
+
+
+def test_confirmed_cancellation_is_durable_beyond_broker_session_history(ready):
+    claim(managed=True)
+    mode_live()
+    ib = broker()
+    trade = protective(ib)
+    register(trade)
+    def cancel(order):
+        trade.orderStatus.status = "Cancelled"
+        ib.reqAllOpenOrders.return_value = []
+        ib.openTrades.return_value = []
+    ib.cancelOrder.side_effect = cancel
+    cancel_confirmed_sells(ib, "TEST", "XYZ")
+    ib.trades.return_value = []
+    ib.reqCompletedOrders.return_value = []
+    store.initialize()
+    management.reconcile_protection(ib)
+    with store.transaction(read_only=True) as conn:
+        outcome = conn.execute("SELECT * FROM ui_order_outcomes WHERE ref=?", (trade.order.orderRef,)).fetchone()
+    assert outcome["status"] == "Cancelled"
+    assert outcome["filled"] == 0
+
+
+def test_reservations_release_only_after_two_completed_subsequent_sessions(ready):
+    rid, plan = quote_preview()
+    terminal = datetime(2026, 12, 10, 15, tzinfo=timezone.utc).timestamp()
+    store.update(rid, "filled", order_id=100, filled=9, terminal_at=terminal)
+    with store.transaction(read_only=True) as conn:
+        assert worker.held_reservations(conn, datetime(2026, 12, 11, 22, tzinfo=timezone.utc)) == plan["reserved_cents"]
+        assert worker.held_reservations(conn, datetime(2026, 12, 14, 22, tzinfo=timezone.utc)) == 0
+    store.update(rid, "unknown")
+    with store.transaction(read_only=True) as conn:
+        assert worker.held_reservations(conn, datetime(2027, 1, 1, tzinfo=timezone.utc)) == plan["reserved_cents"]

@@ -371,8 +371,13 @@ def test_protective_stop_still_arms_when_entries_are_off_or_unavailable(
     pos = _make_pos(buy_date=BD_DAY0, closed_above_entry=False)
     price = 100 * (1 - execution_agent.PROVE_IT_P1_DAY0_PCT) - 0.01
     _, arm = _run(_make_ib([pos]), _make_sb([pos]), price)
-    arm.assert_called_once()
-    assert "Prove-It Stop (Phase 1" in arm.call_args.args[5]
+    if unavailable:
+        # Losing the entire control volume now loses authoritative ownership, not
+        # merely entry permission: do not guess that a UI position is bot-owned.
+        arm.assert_not_called()
+    else:
+        arm.assert_called_once()
+        assert "Prove-It Stop (Phase 1" in arm.call_args.args[5]
 
 
 @pytest.mark.parametrize("enabled, disable_during_quote", [(False, False), (True, False), (True, True)])
@@ -416,7 +421,7 @@ def test_forced_buy_sentinel_cannot_skip_regular_protection_when_off():
     now = datetime(2026, 10, 1, 11, 0, tzinfo=ZoneInfo("America/New_York"))
 
     def sleep(seconds):
-        if seconds == 900:
+        if seconds == 20:
             raise KeyboardInterrupt()
 
     ib.sleep.side_effect = sleep

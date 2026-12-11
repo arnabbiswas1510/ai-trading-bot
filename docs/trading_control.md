@@ -3,10 +3,11 @@
 The **Real trading control** panel appears above every dashboard view, including
 when portfolio data cannot load.
 
-**Disable new real buys** selects protect-only operation: no new automatic or
-manual long entries and no discretionary replacement rotations. Existing real
-holdings still receive real stop management and protective exits. Those real
-sales stay in real trade history and performance.
+**Disable new real buys** selects protect-only operation for the automated
+strategy and legacy CLI buy tools, with no discretionary replacement rotations.
+The separately authenticated **Manual purchases** tab requires this switch OFF
+and its own purchase confirmation. Existing bot-managed holdings retain stop
+management and protective exits; CALIBRATING UI holdings do not.
 
 **Enable new real buys** permits the normal strategy and safety checks to submit
 real orders. It does not force a buy, change strategy thresholds or start a new
@@ -48,13 +49,16 @@ has not crashed; inspect logs and broker protection.
 
 Changes require no agent or container restart. A successful save serializes
 against final new-buy submission; subsequent submissions must read the new value.
-The agent does not need to finish its 15-minute cycle before the gate changes.
+The save may be rejected while a protected execution operation holds the shared
+lock, including cancellation/replacement or an enclosing monitoring pass.
+Wait for that operation and retry; an unsuccessful save is not OFF.
 An order submitted **before** the save can still fill afterward. The switch
 does not cancel pending orders, cover shorts or undo fills. Review existing
 broker orders separately if you need to prevent those fills too.
 Rotation reserves permission before its first stop cancellation or sell
-submission and releases the reservation after submission, before waiting for
-fills. A successful OFF save therefore cannot be followed by a newly initiated
+submission. Its entry reservation ends after submission, but an enclosing
+protection operation may retain the shared lock through fill reconciliation.
+A successful OFF save therefore cannot be followed by a newly initiated
 rotation sale. If a rotation already holds the reservation, a competing switch
 request can fail explicitly from contention; do not treat that failed request
 as OFF. Its replacement buy still requires permission separately.
@@ -72,8 +76,10 @@ Ordinary restarts, the morning restart and deployments preserve the property.
 values, `observe` and `live`, run real protection alongside the observer and
 shadow worker. The gateway is not recreated by deployment.
 
-Missing/invalid/unreadable control storage blocks new real buys and surfaces an
-error; protective management continues independently. A missing or short
+Missing/invalid entry permission blocks new strategy buys and surfaces an error.
+Missing ownership authority or the complete shared control store also blocks
+new protective broker writes; existing resting orders are not cancelled.
+An expired command-service heartbeat alone does not stop protection. A missing or short
 `TRADING_CONTROL_TOKEN` locks dashboard changes but does **not** revoke a
 previously saved ON setting. Do not remove the token as a way to stop buys:
 save OFF and confirm it instead.
@@ -91,3 +97,19 @@ Check research health separately. Daily summaries and weekly reports require
 their existing cloud credentials and notification setup.
 
 See `decisions/2026-10-01_dashboard-live-entry-control.md` for why.
+# UI-origin holdings: separate management authority
+
+Automated entry permission does not authorize an operator purchase or select
+position management mode. Manual orders require that permission OFF and their
+own authenticated quote confirmation. CALIBRATING/LIVE management applies only
+to UI-origin holdings, independently of research calibration. Pending mode
+changes and unmanaged UI holdings block automated entries, without rewriting
+the saved permission. After takeover the operator can enable entries separately.
+
+The permission reservation now uses a shared operation file lock so entry checks,
+mode changes and sell writes serialize while durable order identities commit.
+Loss of the **ownership store or verified ownership authority** blocks broker writes,
+including stop repair; loss of entry permission alone still never authorizes or
+disables a protective exit. Existing broker-held orders are not cancelled on
+startup. See [manual trading](manual_trading.md) and
+`decisions/2026-12-11_operator-orders-and-management-modes.md` for why.

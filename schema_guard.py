@@ -41,6 +41,14 @@ from dataclasses import dataclass, field
 
 # Columns a live risk rule depends on. Missing => block new buys.
 CRITICAL_COLUMNS: dict[str, dict[str, str]] = {
+    "manual_position_ownership": {
+        "request_id": "UI ownership must be known before any adoption or order "
+                      "(migrations/20261211_manual_position_ownership.sql)",
+    },
+    "manual_order_schema": {
+        "version": "Protocol capability and service-role access required "
+                   "(migrations/20261211_manual_position_ownership.sql)",
+    },
     "portfolio_positions": {
         "closed_above_entry":
             "Prove-It Stop phase discriminator — without it the stop fails safe to "

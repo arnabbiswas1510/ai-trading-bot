@@ -84,7 +84,9 @@ dedicated `trading-control` volume. `TRADING_CONTROL_TOKEN` defaults blank,
 locking API writes until a private token of at least 32 characters is configured.
 Removing the token does not revoke an already saved permission. The UI polls
 every 10 seconds and treats agent reports older than 90 seconds as unconfirmed.
-OFF blocks new real buys and replacement rotations, not real protective exits.
+OFF blocks automated/legacy CLI buys and replacement rotations, not bot-owned
+protective exits. The separately confirmed Manual purchases path requires OFF;
+its management authority is described below.
 Research results never modify the switch. See [trading control](trading_control.md)
 and `decisions/2026-10-01_dashboard-live-entry-control.md`.
 
@@ -1088,3 +1090,21 @@ Strategy parameters in this repository were selected via paired stationary-block
 across two independent universes, not by single-path optimisation. Changing one on the basis
 of a single backtest run — or a handful of live trades — is how a strategy gets overfitted.
 The ADRs in `decisions/` record what was tested, what was rejected, and why.
+# Manual purchase configuration and management mode
+
+`MANUAL_ORDER_TOKEN` is a separate web operator credential (32+ characters,
+different from `TRADING_CONTROL_TOKEN`; default empty disables this API).
+Manual trading requires explicit `IBKR_ACCOUNT`, service-role Supabase access,
+the manual-ownership migration, and a compatible ready executor. Persist the
+existing `TRADING_CONTROL_PATH` volume: it also holds management mode, intents
+and bot order identities. Initial mode is CALIBRATING; mode changes are confirmed
+commands, never env-variable toggles or calibration callbacks.
+
+Protocol-1 safety limits: 60-second previews, 90-second capability freshness,
+five-second real-time quotes, at least $1 price, at most 2% bid/ask spread,
+regular NYSE hours ending two minutes before close, whole shares and
+`MAX_POSITIONS` account slots. Cash allowance is max($5, 1% of cap) and must
+cover twice the broker fee estimate; purchase reservations persist through two
+completed subsequent trading sessions. Limits are not profit guarantees.
+See [operator setup and recovery](manual_trading.md) and
+`decisions/2026-12-11_operator-orders-and-management-modes.md` for why.

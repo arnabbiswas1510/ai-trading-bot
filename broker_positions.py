@@ -1,6 +1,7 @@
 """Complete, account-scoped broker inventory for safety decisions."""
 import math
 import time
+from manual_orders import guarded_sell
 
 
 class BrokerPositionError(RuntimeError):
@@ -130,9 +131,19 @@ def _active_sells(ib, account, ticker):
     return active
 
 
+@guarded_sell
 def cancel_confirmed_sells(ib, account, ticker):
     """Cancel this client's sells and require terminal acknowledgements."""
+    from manual_orders import require_bot_owned, ManualOrderError
+    try:
+        require_bot_owned(ticker)
+    except ManualOrderError as exc:
+        raise BrokerPositionError(str(exc)) from exc
     trades = _active_sells(ib, account, ticker)
+    from manual_orders import owned_tickers, registered_order
+    if ticker in owned_tickers():
+        if any(not registered_order(t) for t in trades):
+            raise BrokerPositionError(f"{ticker}: non-bot sell order present; never cancel it automatically.")
     client_id = ib.client.clientId
     if any(t.order.clientId != client_id for t in trades):
         raise BrokerPositionError(
@@ -155,11 +166,20 @@ def cancel_confirmed_sells(ib, account, ticker):
         ib.sleep(0.1)
     if _active_sells(ib, account, ticker):
         raise BrokerPositionError(f"{ticker}: live SELL orders remain; replacement blocked.")
+    from manual_orders import record_order_outcome
+    for trade in trades:
+        record_order_outcome(trade)
     return len(trades)
 
 
+@guarded_sell
 def submit_sell_orders(ib, contract, orders, account):
     """Authorize one sell or a staged OCA pair against fresh broker inventory."""
+    from manual_orders import require_bot_owned, ManualOrderError
+    try:
+        require_bot_owned(contract.symbol)
+    except ManualOrderError as exc:
+        raise BrokerPositionError(str(exc)) from exc
     if contract.secType != "STK":
         raise BrokerPositionError("Stock sell authorization requires a stock contract.")
     if (isinstance(contract.conId, bool) or not isinstance(contract.conId, int)
@@ -200,6 +220,15 @@ def submit_sell_orders(ib, contract, orders, account):
             # Stage every sibling before the final transmission. A marketable
             # first leg must not fill before its cancelling sibling exists.
             order.transmit = index == len(orders) - 1
+            from manual_orders import owned_tickers, transaction
+            if contract.symbol in owned_tickers():
+                from uuid import uuid4
+                order.orderRef = f"ui-protect:{uuid4().hex}"
+                order.orderId = ib.client.getReqId()
+                with transaction() as conn:
+                    conn.execute("INSERT INTO ui_protection VALUES(?,?,?,?,?,?,?)",
+                                 (order.orderRef, contract.symbol, account, contract.conId,
+                                  order.orderId, ib.client.clientId, order.orderType))
             trades.append(ib.placeOrder(contract, order))
     except Exception:
         # Never leave a partially staged group to be transmitted by a later call.

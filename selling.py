@@ -11,12 +11,14 @@ from supabase import Client
 from ib_insync import IB, Stock, MarketOrder
 
 from execution_agent_ref import ea
+from manual_orders import guarded_sell
 import intraday_capture as capture
 from broker_positions import (
     BrokerPositionError, confirmed_long_quantity, require_no_short_positions,
     submit_sell_orders,
 )
 
+@guarded_sell
 def execute_sell(ib: IB, client: Client, ticker: str, shares: int, buy_price: float,
                  buy_date, buy_reason: str, current_price: float, reason: str,
                  pos_row: dict | None = None,
@@ -136,6 +138,7 @@ def execute_sell(ib: IB, client: Client, ticker: str, shares: int, buy_price: fl
         return False
 
 
+@guarded_sell
 def execute_scale_out(ib: IB, client: Client, pos: dict, ticker: str,
                       total_shares: int, scale_shares: int, buy_price: float,
                       buy_date, buy_reason: str, current_price: float,

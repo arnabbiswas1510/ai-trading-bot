@@ -16,11 +16,13 @@ from pricing import resolve_position_price
 from commissions import enrich_trades, summarize_realized
 import intraday_service
 from trading_control_api import router as trading_control_router
+from manual_orders_api import router as manual_orders_router
 from calibration_api import router as calibration_router
 from research_configuration import effective_config
 
 app = FastAPI(title="CAN SLIM Trading Bot API")
 app.include_router(trading_control_router)
+app.include_router(manual_orders_router)
 app.include_router(calibration_router)
 
 # Configure CORS
@@ -189,6 +191,9 @@ def get_portfolio():
     try:
         initial = float(db.get_setting("initial_balance", 100000.0))
         positions = db.get_positions()
+        import manual_orders
+        excluded_ui = manual_orders.blocked_tickers()
+        positions = [p for p in positions if p["ticker"] not in excluded_ui]
         history = db.get_trade_history()
         
         # Calculate cash balance:
@@ -200,11 +205,13 @@ def get_portfolio():
         computed_cash = initial + realized_pnl - open_cost
 
         cash = computed_cash  # default
+        broker_total = None
         try:
             supabase = db.get_supabase_client()
-            res = supabase.table("account_balances").select("ibkr_cash_balance").order("date", desc=True).limit(1).execute()
+            res = supabase.table("account_balances").select("ibkr_cash_balance,ibkr_total_value").order("date", desc=True).limit(1).execute()
             if res.data and res.data[0].get("ibkr_cash_balance") is not None:
                 cash = float(res.data[0]["ibkr_cash_balance"])
+                broker_total = res.data[0].get("ibkr_total_value")
         except Exception:
             pass  # silently fall back to computed value
 
@@ -309,6 +316,19 @@ def get_portfolio():
         # buy_price drifted from IBKR's average cost (e.g. NTRA recorded at
         # 317.43 vs IBKR's 331.70).
         unrealized_pnl = sum(pos['pnl'] for pos in updated_positions)
+        manual_positions = []
+        if manual_orders.owned_tickers():
+            manual_positions = [p for p in manual_orders.status()["holdings"]
+                                if p["ticker"] not in {row["ticker"] for row in updated_positions}]
+            if broker_total is None:
+                raise db.DataSourceUnavailable("Broker account total unavailable for manual holdings.")
+            # Keep account equity anchored to the broker; manual assets must not
+            # disappear from the total just because the strategy rows exclude them.
+            portfolio_value = float(broker_total)
+            unrealized_pnl += sum(float(p["unrealized_pnl"]) for p in manual_positions
+                                  if p.get("unrealized_pnl") is not None)
+        if broker_total is not None:
+            portfolio_value = float(broker_total)
         total_pnl = portfolio_value - initial
         total_pnl_pct = (portfolio_value / initial - 1.0) * 100.0
         invested_value = portfolio_value - cash
@@ -334,9 +354,11 @@ def get_portfolio():
                 "total_pnl_pct": round(total_pnl_pct, 2),
                 **summarize_realized(history),
                 "win_rate": round(win_rate, 2),
-                "total_trades": len(history)
+                "total_trades": len(history),
+                "manual_position_count": sum(p["shares"] > 0 for p in manual_positions),
             },
-            "positions": updated_positions
+            "positions": updated_positions,
+            "manual_positions": manual_positions,
         }
     except db.DataSourceUnavailable as e:
         # 503, not 500: the dashboard must be able to tell "the database is

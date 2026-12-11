@@ -1,7 +1,17 @@
 # Dashboard permission for real entries, with continuous protection and research
 
 Date: 2026-10-01
-Status: Accepted
+Status: Accepted — with documented UI-order and ownership-authority exceptions
+
+> 2026-12-11: [Operator orders and management modes](2026-12-11_operator-orders-and-management-modes.md)
+> add a separately confirmed UI purchase path that requires automated buying OFF.
+> CLI/automated entry gates remain. The submission reservation now uses a shared
+> operation file lock rather than holding SQLite's writer transaction through
+> the broker call. An enclosing protective operation may retain that lock through
+> fill reconciliation, so a competing permission save can be rejected until it
+> finishes. Missing entry permission alone does not disable protection,
+> but missing ownership authority must block new broker writes rather than risk
+> selling a manual holding. The original decision below records the prior scope.
 
 ## Context
 

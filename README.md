@@ -744,8 +744,10 @@ TRADING_RUNTIME_MODE=observe sh scripts/deploy_runtime.sh
 Dashboard at `http://localhost:8000`. **Real trading control** switches new real
 buys ON/OFF without restarting containers and shows saved permission separately
 from the agent's fresh acknowledgment. Initial permission is OFF (protect-only):
-real stops and protective exits continue; discretionary replacement rotations do
-not. Already submitted broker orders are not cancelled. Configure the private
+bot-owned stops and protective exits continue; discretionary replacement rotations do
+not. Separately confirmed UI purchases require this switch OFF and obey their own
+CALIBRATING/LIVE management mode. Already submitted broker orders are not cancelled by
+the entry switch. Configure the private
 `TRADING_CONTROL_TOKEN` to unlock the switch. See
 [trading control](docs/trading_control.md) and
 `decisions/2026-10-01_dashboard-live-entry-control.md`.
@@ -949,3 +951,16 @@ loss. Backtested performance is not indicative of future results, and every back
 this repository carries documented limitations — see `benchmark_data/README.md` for the
 survivorship and look-ahead biases affecting the screener-passing universe. Nothing here is
 financial advice. You are responsible for every order this system places on your behalf.
+# Operator purchases and management modes
+
+The **Manual purchases** tab accepts operator-chosen USD stock/ETF allocations
+and a remaining-own-cash ticker, one separately previewed/confirmed order at a
+time. Automated buying must be OFF. **CALIBRATING** leaves UI holdings manual;
+**LIVE** takes over existing UI holdings after explicit confirmation and broker-
+verified protection. Returning to CALIBRATING requires confirmation to cancel
+only their registered bot protective orders. Pending/blocked is not complete.
+Neither mode nor research calibration completion enables automated buying.
+
+Deploy schema-first with matching web/executor images and preserve the shared
+control volume. See [operator setup, order lifecycle and recovery](docs/manual_trading.md)
+and [decision](decisions/2026-12-11_operator-orders-and-management-modes.md).

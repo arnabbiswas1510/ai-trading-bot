@@ -1010,3 +1010,40 @@ two constants.
 drift this change closed. If a *comparison* baseline is ever wanted, add it as an
 explicit labelled alternative in the research harness, not as the dashboard's
 default exit.
+## 2026-12-11 — Relocated the entry submission reservation
+
+**Replaced mechanism, not removed permission:** `trading_control.entry_submission`
+and the reservation used by `rotation_submission` formerly held SQLite's
+`BEGIN IMMEDIATE` transaction across the broker call. These functions remain
+active; their cross-process serialization now lives in `manual_orders.operation`,
+shared with mode changes and protective cancellation/submission. The SQLite
+permission check remains, but its transaction ends before transmitting orders.
+
+The old mechanism was active in production; no claim is made here about a
+specific fill it authorized. Holding the SQLite writer across a UI-origin
+rotation prevents that same process committing a protective-order identity before
+submission. The new operation file lock preserves serialization without that
+self-deadlock. See `decisions/2026-12-11_operator-orders-and-management-modes.md`.
+Restore reference: `git show e29fd03:trading_control.py` and
+`git show e29fd03:tests/test_trading_control.py`. Restore the old writer reservation
+only if pre-submission ownership/order evidence can still commit durably without
+nested writer transactions or losing the mode/entry concurrency fence.
+## 2026-12-11 — Retired automatic adoption of unknown broker positions
+
+**Removed:** the Case 2 insertion path in `reconciliation.reconcile_with_ibkr`,
+which fabricated a new purchase timestamp and initialized strategy state from
+IBKR average cost for a stock absent from `portfolio_positions`. It was active
+legacy behavior; no production inspection was performed to establish which
+imports it previously performed. Its former regression expectations lived in
+`tests/test_reconcile.py:TestReconcileCase2`.
+
+An unrecognized holding is not evidence that the operator authorized automatic
+sales. It is now quarantined with an explicit alert and remains valued in account
+equity, but is not inserted into strategy management. UI-origin takeover is a
+different, explicitly confirmed path in `position_management.adopt`, using
+acquisition fills rather than invented age/cost.
+
+See `decisions/2026-12-11_operator-orders-and-management-modes.md`. Restore code:
+`git show e29fd03:reconciliation.py` and `git show e29fd03:tests/test_reconcile.py`.
+Automatic import should return only with verifiable ownership/authorization and
+actual lot evidence; absence from the ledger alone must never suffice.

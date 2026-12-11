@@ -22,6 +22,7 @@ import BreakoutsView from './components/BreakoutsView';
 import ReturnsView from './components/ReturnsView';
 import TradingControl from './components/TradingControl';
 import CalibrationDashboard from './components/CalibrationDashboard';
+import ManualOrders from './components/ManualOrders';
 
 /**
  * Turn a failed API response into a message that says what is actually wrong.
@@ -165,6 +166,7 @@ export default function App() {
   };
 
   const renderView = () => {
+    if (currentView === 'manual') return <ManualOrders />;
     if (currentView === 'calibration') return <CalibrationDashboard />;
     if (dataLoading) {
       return (
@@ -202,11 +204,18 @@ export default function App() {
     switch (currentView) {
       case 'dashboard':
         return (
+          <>
+          {portfolioData?.summary?.manual_position_count > 0 && <p role="note">
+            Account totals include {portfolioData.summary.manual_position_count} manual holding(s).
+            They are shown in Manual purchases, not the bot positions below. Check their management mode
+            and any pending transition there; CALIBRATING holdings have no bot exit protection.
+          </p>}
           <DashboardView 
             data={portfolioData} 
             marketData={marketData} 
             trades={tradeHistory}
           />
+          </>
         );
       case 'screener':
         return (
@@ -249,6 +258,12 @@ export default function App() {
         </div>
         
         <ul className="nav-menu">
+          <li>
+            <button type="button" className={`nav-item ${currentView === 'manual' ? 'active' : ''}`}
+              onClick={() => setCurrentView('manual')} aria-current={currentView === 'manual' ? 'page' : undefined}>
+              <TrendingUp /><span>Manual purchases</span>
+            </button>
+          </li>
           <li>
             <button
               type="button"

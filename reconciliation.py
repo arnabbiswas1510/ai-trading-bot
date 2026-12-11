@@ -83,6 +83,10 @@ def _sync_ibkr_position_values(client: Client, ib_map: dict, tickers) -> int:
     return written
 
 
+from manual_orders import guarded_sell
+
+
+@guarded_sell
 def reconcile_with_ibkr(ib: IB):
     """
     Full bidirectional reconciliation between IBKR actual positions and Supabase ledger.
@@ -92,14 +96,15 @@ def reconcile_with_ibkr(ib: IB):
         Position was closed manually in TWS. Log to trade_history and remove from portfolio.
 
     Case 2 — In IBKR, NOT in Supabase:
-        Position was opened manually in TWS. Insert into portfolio with computed stop/target.
+        Unknown ownership: alert and quarantine; never invent an automatic lot.
 
     Case 3 — In both, but share count differs:
         Partial fill or manual adjustment. Update share count in Supabase.
     """
     print("🔄 Running IBKR ↔ Supabase reconciliation...")
     client = ea.get_supabase_client()
-
+    from manual_orders import blocked_tickers
+    from manual_order_worker import restore_ownership
     # Inspect the completed positions feed even when portfolio() is empty.
     # An unexpected short must not be hidden or archived as a normal long exit.
     try:
@@ -112,6 +117,13 @@ def reconcile_with_ibkr(ib: IB):
         return
 
     expected_inventory = {p.contract.conId: p.position for p in confirmed_positions}
+    try:
+        restore_ownership(client)
+        manual_tickers = blocked_tickers()
+    except Exception as exc:
+        ea.notifier.notify_error("Ownership verification failed; reconciliation blocked. Apply the manual ownership migration.")
+        print(f"RECONCILIATION BLOCKED: manual ownership unavailable ({type(exc).__name__})")
+        return
 
     def inventory_unchanged():
         try:
@@ -157,10 +169,20 @@ def reconcile_with_ibkr(ib: IB):
         ib_price_map = ea.build_ibkr_price_map(ib)
         pos_value = 0.0
         for p in db_pos:
+            if p["ticker"] in manual_tickers:
+                continue
             price, src = ea.get_position_price(ib, p["ticker"], ib_price_map)
             if price <= 0:
                 price = float(p["buy_price"])   # final fallback: cost basis
             pos_value += int(p["shares"]) * price
+        # Manual holdings remain OUTSIDE the strategy ledger, but are still
+        # real account assets and must not be presented as spendable cash.
+        for p in confirmed_positions:
+            if p.contract.symbol not in {r["ticker"] for r in db_pos if r["ticker"] not in manual_tickers}:
+                price, _ = ea.get_position_price(ib, p.contract.symbol, ib_price_map)
+                if price <= 0:
+                    price = float(p.avgCost)
+                pos_value += float(p.position) * price
 
         # ── Anchor the account total to IBKR's authoritative NetLiquidation ────
         # Do NOT reconstruct net_liq as own_cash + pos_value. IBKR's TotalCashValue
@@ -265,7 +287,7 @@ def reconcile_with_ibkr(ib: IB):
         print(f"❌ Could not fetch IBKR positions during reconciliation: {e}")
         return
 
-    ib_tickers = set(ib_map.keys())
+    ib_tickers = set(ib_map.keys()) - manual_tickers
 
     # ── Fetch Supabase positions ────────────────────────────────────────────
     try:
@@ -276,7 +298,7 @@ def reconcile_with_ibkr(ib: IB):
         print(f"❌ Could not fetch Supabase positions during reconciliation: {e}")
         return
 
-    supabase_map = {p["ticker"]: p for p in supabase_positions}
+    supabase_map = {p["ticker"]: p for p in supabase_positions if p["ticker"] not in manual_tickers}
     supabase_tickers = set(supabase_map.keys())
 
     # ── Safety guard: empty IBKR response while Supabase has positions ──────
@@ -621,45 +643,12 @@ def reconcile_with_ibkr(ib: IB):
             ea.notifier.notify_exception(f"reconcile_with_ibkr() (portfolio delete) — execution_agent.py", e)
             print(f"        ❌ DB error removing {ticker} from portfolio: {e}")
 
-    # ── Case 2: In IBKR but NOT in Supabase (manual buy / opened in TWS) ───
+    # ── Case 2: Unknown broker holdings are not authorization to automate ───
     for ticker in ib_tickers - supabase_tickers:
-        ib_pos = ib_map[ticker]
-        shares = int(ib_pos.position)
-        # averageCost (PortfolioItem) or avgCost (Position, multi-account
-        # fallback) — see _ibkr_avg_cost(). Reading .averageCost directly here
-        # would raise on the positions() fallback objects (Bug #5).
-        avg_cost = round(ea._ibkr_avg_cost(ib_pos) or 0.0, 2)
-
-        if avg_cost <= 0:
-            print(f"   ⚠️  {ticker}: in IBKR with zero avg cost — skipping.")
-            continue
-
-        print(f"   ⚠️  {ticker}: in IBKR but not in Supabase — manual buy detected.")
-
-        stop_loss = round(avg_cost * (1 - ea.STOP_LOSS_PCT), 2)
-        buy_date = ea.datetime.datetime.now(ea.datetime.timezone.utc).isoformat()
-
-        position_data = {
-            "ticker": ticker,
-            "shares": shares,
-            "buy_price": avg_cost,
-            "buy_date": buy_date,
-            "buy_reason": "Manual IBKR order (reconciled)",
-            "buy_source": "daily_triggers",   # Bug fix: always set buy_source to prevent NULL
-            "hwm_date":  ea.datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat(),
-            "hwm_price": avg_cost,   # initialised to buy price; ratchets up in monitor loop
-            "entry_rs_score": ea._get_entry_rs(ticker, None),   # live-fetched so Rule 1 has a baseline
-        }
-        if not inventory_unchanged():
-            return
-        try:
-            client.table("portfolio_positions").insert(position_data).execute()
-            print(f"        ✅ Added to Supabase: {shares} shares @ ${avg_cost} "
-                  f"| Trail: {ea.STOP_LOSS_PCT*100:.2f}% (IBKR-managed)")
-            changes += 1
-        except Exception as e:
-            ea.notifier.notify_exception(f"reconcile_with_ibkr() — execution_agent.py", e)
-            print(f"        ❌ DB error adding {ticker} to Supabase: {e}")
+        message = (f"{ticker}: broker holding has no authorized strategy lot. "
+                   "Quarantined from automatic management; reconcile ownership and acquisition evidence.")
+        print(f"   ⚠️ {message}")
+        ea.notifier.notify_error(message)
 
     # ── Case 3: A quantity mismatch must not erase unbooked executions ──────
     for ticker in ib_tickers & supabase_tickers:
@@ -770,7 +759,9 @@ def reconcile_with_ibkr(ib: IB):
         return
     _sync_ibkr_position_values(client, final_marks, ib_tickers & supabase_tickers)
 
-    if changes == 0:
+    if ib_tickers - supabase_tickers:
+        print("   ⚠️ Unknown broker holdings remain quarantined; ownership reconciliation is required.")
+    elif changes == 0:
         print("   ✅ Supabase and IBKR are in sync. No changes needed.")
     else:
         print(f"   🔄 Reconciliation complete — {changes} correction(s) applied.")

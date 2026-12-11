@@ -603,6 +603,8 @@ def main_loop():
     ib = IB()
     import trading_control
     heartbeat_stop = trading_control.start_agent_heartbeat(ib)
+    from manual_order_worker import ManualOrderWorker
+    manual_worker = ManualOrderWorker(ib, get_supabase_client)
     # Retry loop — keeps the container alive while IB Gateway is initialising or
     # re-authenticating after the daily reset.
     # Autoheal monitors the gateway health check and restarts the container automatically
@@ -721,9 +723,18 @@ def main_loop():
             heartbeat_stop.sleep(delay, use_ib=False)
 
     intraday_capture.start(ib, sys.modules[__name__])
+    def idle(seconds):
+        # Manual commands must never run re-entrantly inside an exit's ib.sleep().
+        # This is the only polling boundary: scheduled protection always runs first.
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            manual_worker.tick()
+            ib.sleep(min(20, max(0, deadline - time.monotonic())))
+
     while True:
         try:
             heartbeat_stop.report()
+            manual_worker.tick()
             tz = ZoneInfo("America/New_York")
             now = datetime.datetime.now(tz)
             today_str = now.strftime("%Y-%m-%d")
@@ -766,7 +777,7 @@ def main_loop():
                     # logged reaches Supabase before the 15-minute sleep rather
                     # than sitting in memory where a container restart loses it.
                     flush_logs_quietly()
-                    ib.sleep(900)
+                    idle(900)
                     continue
 
             # ── Smart sleep: wake exactly at 9:30 AM ET ─────────────────────────────
@@ -793,7 +804,7 @@ def main_loop():
             # observed live.
             flush_logs_quietly()
 
-            heartbeat_stop.sleep(sleep_secs, use_ib=False)
+            idle(sleep_secs)
             
         except KeyboardInterrupt:
             print("\nShutting down execution agent.")

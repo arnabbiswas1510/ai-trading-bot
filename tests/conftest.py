@@ -37,6 +37,9 @@ def isolated_entry_control(monkeypatch, tmp_path):
     path = tmp_path / "trading-control.sqlite3"
     monkeypatch.setenv("TRADING_CONTROL_PATH", str(path))
     assert "error" not in trading_control.set_entries_enabled(True)
+    import manual_orders
+    manual_orders.ownership_verified(True)
+    manual_orders.service_status("Offline test fixture: ownership verified", [], ready=True)
     return path
 
 
@@ -466,6 +469,12 @@ def make_supabase_mock(
             m_select.eq.return_value = m_eq
             t.select.return_value = m_select
             t.upsert.return_value.execute.return_value = MagicMock()
+
+        elif name == "manual_position_ownership":
+            t.select.return_value.execute.return_value.data = []
+
+        elif name == "manual_order_schema":
+            t.select.return_value.eq.return_value.execute.return_value.data = [{"version": 1}]
 
         elif name == "cash_flows":
             t.insert.return_value.execute.return_value = MagicMock()

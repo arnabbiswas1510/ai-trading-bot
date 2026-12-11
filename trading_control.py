@@ -6,12 +6,14 @@ import os
 from pathlib import Path
 import sqlite3
 import time
+import threading
 
 
 log = logging.getLogger(__name__)
 DEFAULT_PATH = "/app/control/trading-control.sqlite3"
 LOCK_TIMEOUT_SECONDS = 2.0
 HEARTBEAT_SECONDS = 20
+_submission_state = threading.local()
 
 
 class EntryDisabled(RuntimeError):
@@ -51,6 +53,8 @@ def _connect(*, initialize=False, writable=False):
                 )
             """)
             conn.commit()
+            from manual_orders import create_schema
+            create_schema(conn)
         return conn
     except Exception:
         conn.close()
@@ -115,11 +119,25 @@ def set_entries_enabled(enabled: bool):
     """Persist permission; raise ControlUnavailable rather than imply a failed save worked."""
     if type(enabled) is not bool:
         raise ValueError("live_entries_enabled must be a boolean")
+    if getattr(_submission_state, "active", False):
+        raise ControlUnavailable("An entry submission currently holds permission.")
+    from manual_orders import operation, ManualOrderError
+    try:
+        with operation():
+            return _set_entries_enabled(enabled)
+    except (OSError, ManualOrderError) as exc:
+        raise ControlUnavailable(str(exc)) from exc
+
+
+def _set_entries_enabled(enabled):
     conn = None
     try:
         conn = _connect(initialize=True)
         conn.execute("BEGIN IMMEDIATE")
         previous = _permission(conn)
+        if enabled:
+            from manual_orders import automation_clear
+            automation_clear(conn)
         if previous["live_entries_enabled"] != enabled:
             conn.execute(
                 "UPDATE entry_control SET live_entries_enabled = ?, revision = revision + 1 WHERE id = 1",
@@ -148,6 +166,21 @@ def entries_allowed() -> bool:
 @contextmanager
 def entry_submission():
     """Serialize the final placeOrder call with permission changes, not fill waits."""
+    from manual_orders import operation, ManualOrderError
+    try:
+        with operation():
+            with _entry_permission():
+                _submission_state.active = True
+                try:
+                    yield
+                finally:
+                    _submission_state.active = False
+    except (OSError, ManualOrderError) as exc:
+        raise EntryDisabled(str(exc)) from exc
+
+
+@contextmanager
+def _entry_permission():
     conn = None
     try:
         try:
@@ -155,10 +188,18 @@ def entry_submission():
             conn.execute("BEGIN IMMEDIATE")
             if not _permission(conn)["live_entries_enabled"]:
                 raise EntryDisabled("dashboard entry permission is inactive")
+            from manual_orders import automation_clear, require_authority
+            automation_clear(conn)
+            require_authority(conn)
         except (sqlite3.Error, OSError, ValueError) as exc:
             raise EntryDisabled(f"real-entry permission unavailable: {exc}") from exc
         except EntryDisabled:
             raise
+        # The operation lock now fences permission writes. Release the SQLite
+        # transaction so UI-origin sell order identities can commit BEFORE the
+        # broker call (including a rank-and-replace sell under this reservation).
+        conn.close()
+        conn = None
         yield
     finally:
         # No data is written by this context. Closing releases the reservation

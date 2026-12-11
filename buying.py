@@ -655,6 +655,9 @@ def run_market_open_buys(ib: IB):
             
             print(f"   Submitting Market Order for {shares} shares of {ticker}...")
             with trading_control.entry_submission():
+                from manual_orders import owned_tickers
+                if ticker in owned_tickers():
+                    raise trading_control.EntryDisabled("Ticker has permanent UI origin; automatic repurchase blocked.")
                 trade = ib.placeOrder(contract, order)
             capture.record_order(trade, "market_buy_submitted")
 

@@ -23,6 +23,7 @@ from broker_positions import (
     submit_sell_orders,
 )
 from uuid import uuid4
+from manual_orders import guarded_sell
 
 def TrailingStopOrder(action: str, totalQuantity: float,
                      trailingPercent: float = None,
@@ -136,6 +137,7 @@ def place_protective_stops(ib: IB, contract, shares: int, trail_pct: float,
     return group, confirmed_trail_pct
 
 
+@guarded_sell
 def arm_exit(ib: IB, client: Client, ticker: str, shares: int, current_price: float,
              reason: str, now_ny: ea.datetime.datetime) -> None:
     """
@@ -289,6 +291,7 @@ def enqueue_smart_exit(client: Client, ticker: str, reason: str,
         return False
 
 
+@guarded_sell
 def process_exit_requests(ib: IB) -> None:
     """
     Drains the `exit_requests` queue — the Smart OCA Managed Exit.
@@ -341,6 +344,9 @@ def process_exit_requests(ib: IB) -> None:
 
     for req in rows:
         ticker = (req.get("ticker") or "").upper()
+        from manual_orders import blocked_tickers
+        if ticker in blocked_tickers():
+            continue
         rid    = req.get("id")
         try:
             broker_positions = require_no_short_positions(ib, account)

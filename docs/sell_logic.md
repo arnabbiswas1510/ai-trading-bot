@@ -1468,3 +1468,14 @@ Set `OCA_EXIT_ENABLED=false` to disable the feature; the queue is then ignored
 and the automated ladder governs every position.
 
 See `decisions/2026-08-18_smart-oca-managed-exit.md` for why.
+# UI-origin position management
+
+The rules below apply to bot-managed positions. CALIBRATING excludes UI
+purchases from automatic exits, stops/repair, scale-outs, managed exits and
+rotation; legacy bot positions remain managed. LIVE takeover includes existing
+UI holdings, but only after explicit scope confirmation and broker-verified
+protection using actual fill cost/age. Returning to CALIBRATING freezes new UI
+bot actions first, then cancels only explicitly scoped, registered bot
+protection. Partial cancellation/fill races remain blocked, never reported as
+complete. No startup cancellation occurs. See [manual trading](manual_trading.md)
+and `decisions/2026-12-11_operator-orders-and-management-modes.md` for why.
