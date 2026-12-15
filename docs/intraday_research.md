@@ -191,6 +191,11 @@ Keep both ordinary `SUPABASE_KEY` and private `INTRADAY_SUPABASE_KEY` values in
 Bitwarden project `ai-trading-bot`. The watchdog imports both using its Actions
 `BWS_ACCESS_TOKEN`, so private-key failures do not disable ordinary diagnostics.
 Never weaken private-table permissions to make the status page work.
+The executor is the explicit exception to credential separation: Compose maps
+its `SUPABASE_KEY` to `INTRADAY_SUPABASE_KEY` for manual ownership/accounting, so
+diagnostics within that container also depend on the private credential.
+The separate observer, research workers, web app and watchdog keep their existing
+key selection. See `decisions/2026-12-14_executor-private-supabase-key.md` for why.
 
 ### Startup and upload prerequisites
 

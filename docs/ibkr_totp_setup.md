@@ -84,6 +84,14 @@ gateway. Apply all three research migrations and configure the cloud watchdog
 as described in `docs/intraday_research.md`.
 Real secrets remain on the production host, never in the patch.
 
+The executor requires the host's resolved `INTRADAY_SUPABASE_KEY` for the same
+Supabase project; Compose supplies it as that container's `SUPABASE_KEY` only.
+Missing/empty input blocks configuration. A manual-table permission error is a
+database credential problem, not an IBKR login problem: follow
+`docs/manual_trading.md` to recreate only the executor after correcting the host
+credential, without restarting the gateway or changing table permissions.
+See `decisions/2026-12-14_executor-private-supabase-key.md` for why.
+
 If the executor exits with `No module named 'manual_orders'`, deploy the corrected
 execution image containing the manual-order modules and exchange calendar.
 This is an application-packaging failure, not a gateway login failure: do not

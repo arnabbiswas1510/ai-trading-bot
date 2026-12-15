@@ -1,7 +1,12 @@
 # Independent Supabase diagnostics for research failures
 
 Date: 2026-10-03
-Status: Accepted
+Status: Accepted - with the executor-only exception below
+
+> 2026-12-14: `execution-agent` now receives the private service-role credential
+> as `SUPABASE_KEY`, so its diagnostics no longer have an independent ordinary
+> credential. Other services and the cloud watchdog retain the original
+> separation. See [the executor credential decision](2026-12-14_executor-private-supabase-key.md).
 
 ## Context
 

@@ -983,5 +983,11 @@ Apply the original ownership migration if missing, then
 protocol-2 web/executor images and preserve the shared control volume; unresolved
 legacy handovers/orders require reconciliation. No production changes or real
 orders are performed while authoring this patch.
+The host `.env` must provide the resolved same-project service-role credential
+as `INTRADAY_SUPABASE_KEY`, even with local research. Compose supplies it as
+`SUPABASE_KEY` only to `execution-agent`; other services keep the ordinary key.
+Missing/empty input stops configuration rather than falling back to public access.
+Credential changes require executor recreation, not a gateway restart or new
+database grants. See `decisions/2026-12-14_executor-private-supabase-key.md` for why.
 See [setup, lifecycle and recovery](docs/manual_trading.md) and
 `decisions/2026-12-11_standalone-manual-trading.md` for why.

@@ -179,9 +179,14 @@ or creating a replacement request. Preserve and back up the shared volume.
    applied**, then `migrations/20261211_standalone_manual_trading.sql` in **live
    Supabase**, not local research PostgreSQL. Both are re-runnable; the second's
    verification rows must report OK. These scripts do not place broker orders.
-2. Keep the existing server-side service-role Supabase credential and explicit
-   verified `IBKR_ACCOUNT`. No new password, token or calibration setting is
-   required. Old manual-password configuration is unused and can be removed.
+2. Keep the ordinary `SUPABASE_KEY` unchanged. The host `.env` must also contain
+   the resolved, same-project service-role credential from Bitwarden's
+   `INTRADAY_SUPABASE_KEY`, plus explicit verified `IBKR_ACCOUNT`. Compose maps
+   that private key to `SUPABASE_KEY` **inside execution-agent only**, overriding
+   both shared environment files. This is required even with local research.
+   Missing/empty input stops Compose configuration; an `@bws` placeholder or a
+   nonempty wrong-role/wrong-project key is not usable. No new key, password or
+   calibration setting is required. Old manual-password configuration is unused.
 3. Preserve the `trading-control` volume. Deploy matching **protocol-2** web and
    executor images together; do not overlap executors. The protocol gate rejects
    old browser headers and mismatched schema/worker versions. Applying the new
@@ -204,5 +209,32 @@ the existing import/calendar build check; offline copied-image tests guard missi
 dependencies. Cloud ownership does not replace lost local execution/recovery
 evidence. Restore backups and reconcile discrepancies; do not delete claims,
 fabricate fills or roll back to an executor without ownership protection.
+
+### Cash blocked by database permissions
+
+`permission denied for table manual_order_schema` (`42501`) means the worker
+cannot pass ownership verification, so it has not reached cash publication.
+An ordinary key can read existing portfolio tables without being authorized for
+the private manual tables. Do not grant access to `anon` or replace the shared
+ordinary key for every service.
+
+Supply the existing private Bitwarden key in the host `.env` as
+`INTRADAY_SUPABASE_KEY`, without printing it or regenerating unrelated host
+settings. Deployment does not automatically render `.env` from Bitwarden.
+After the patched Compose file reaches the host, normal deployment recreates
+the executor when this environment mapping changes. If only the host credential
+is updated afterward, run from `/home/pom/docker/ai-trading-bot`:
+
+```bash
+docker compose up -d --no-deps --pull never --force-recreate execution-agent
+```
+
+This leaves the gateway session and shared control volume intact; `docker restart`
+alone does not load changed environment values. Do not enable automated entries
+or reset ownership to repair credentials. Confirm the manual status becomes
+ready and cash has a fresh broker timestamp; another explicit broker error must
+be resolved rather than substituting an estimated balance.
+
+See `decisions/2026-12-14_executor-private-supabase-key.md` for why.
 
 See `decisions/2026-12-11_standalone-manual-trading.md` for why.

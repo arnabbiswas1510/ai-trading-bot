@@ -245,6 +245,63 @@ def test_compose_runs_protection_and_research_independent_of_runtime_label():
     assert "depends_on:" not in dashboard
 
 
+def test_private_supabase_override_is_required_and_executor_only():
+    binding = "SUPABASE_KEY=${INTRADAY_SUPABASE_KEY:?"
+    assert binding in service_block("execution-agent")
+    text = (ROOT / "docker-compose.yml").read_text()
+    assert text.count(binding) == 1
+    for name in ("trading-bot", "intraday-observer", "shadow-worker",
+                 "calibration-worker", "research-reporting"):
+        assert not re.search(r"^\s+- SUPABASE_KEY=", service_block(name), re.MULTILINE)
+
+
+@pytest.fixture
+def compose_config(tmp_path, monkeypatch):
+    docker = shutil.which("docker")
+    if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
+        pytest.skip("Docker Compose CLI is not installed")
+    shutil.copy(ROOT / "docker-compose.yml", tmp_path / "docker-compose.yml")
+    for key in ("SUPABASE_KEY", "INTRADAY_SUPABASE_KEY", "COMPOSE_FILE",
+                "COMPOSE_ENV_FILES", "COMPOSE_PROFILES", "COMPOSE_DISABLE_ENV_FILE"):
+        monkeypatch.delenv(key, raising=False)
+
+    def render(private_key, overlay_key=None):
+        dotenv = "SUPABASE_KEY=ordinary-test-key\n"
+        if private_key is not None:
+            dotenv += f"INTRADAY_SUPABASE_KEY={private_key}\n"
+        (tmp_path / ".env").write_text(dotenv)
+        (tmp_path / "approved_strategy.env").write_text(
+            "" if overlay_key is None else f"SUPABASE_KEY={overlay_key}\n")
+        return subprocess.run(
+            [docker, "compose", "--profile", "local-research", "config", "--format", "json"],
+            cwd=tmp_path, text=True, capture_output=True, timeout=30,
+        )
+
+    return render
+
+
+@pytest.mark.parametrize("overlay_key", [None, "overlay-test-key"])
+def test_real_compose_maps_private_key_without_changing_other_clients(
+        compose_config, monkeypatch, overlay_key):
+    monkeypatch.setenv("SUPABASE_KEY", "unrelated-shell-test-key")
+    result = compose_config("private-test-key", overlay_key)
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)["services"]
+    assert services["execution-agent"]["environment"]["SUPABASE_KEY"] == "private-test-key"
+    for name in ("trading-bot", "intraday-observer", "shadow-worker",
+                 "calibration-worker", "research-reporting"):
+        assert services[name]["environment"]["SUPABASE_KEY"] == (overlay_key or "ordinary-test-key")
+
+
+@pytest.mark.parametrize("private_key", [None, ""])
+def test_real_compose_rejects_missing_private_key_without_ordinary_key_fallback(
+        compose_config, private_key):
+    result = compose_config(private_key)
+    assert result.returncode != 0
+    assert "Set INTRADAY_SUPABASE_KEY in the host .env" in result.stderr
+    assert "ordinary-test-key" not in result.stderr
+
+
 def test_gateway_browser_port_targets_pinned_image_listener():
     gateway = service_block("ib-gateway")
     assert '"15800:5800"' in gateway
@@ -459,7 +516,8 @@ def test_real_compose_precedence_is_checked_before_lifecycle_commands(
     if version.returncode:
         pytest.skip("Docker Compose plugin is not installed")
     shutil.copy(ROOT / "docker-compose.yml", tmp_path / "docker-compose.yml")
-    (tmp_path / ".env").write_text(f"RESEARCH_STORAGE_BACKEND={dotenv}\n")
+    (tmp_path / ".env").write_text(
+        f"RESEARCH_STORAGE_BACKEND={dotenv}\nINTRADAY_SUPABASE_KEY=private-test-key\n")
     (tmp_path / "approved_strategy.env").write_text(
         "" if overlay is None else f"RESEARCH_STORAGE_BACKEND={overlay}\n")
     shim = tmp_path / "docker"
@@ -472,7 +530,8 @@ def test_real_compose_precedence_is_checked_before_lifecycle_commands(
         f"os.execv({real_docker!r}, [{real_docker!r}, *sys.argv[1:]])\n")
     shim.chmod(0o755)
     env = dict(os.environ, PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    for key in ("RESEARCH_STORAGE_BACKEND", "COMPOSE_FILE", "COMPOSE_ENV_FILES", "COMPOSE_PROFILES"):
+    for key in ("RESEARCH_STORAGE_BACKEND", "INTRADAY_SUPABASE_KEY",
+                "COMPOSE_FILE", "COMPOSE_ENV_FILES", "COMPOSE_PROFILES"):
         env.pop(key, None)
     if shell is not None:
         env["RESEARCH_STORAGE_BACKEND"] = shell

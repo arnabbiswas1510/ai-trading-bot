@@ -244,7 +244,7 @@ which controls the recorder embedded in the execution agent.
 | `INTRADAY_CAPTURE_SPOOL` | `/app/logs/intraday_capture.sqlite3` | Durable upload spool in the existing logs volume |
 | `INTRADAY_AUTO_COMPARE` | `true` | Weekly actual-decision comparisons when recorded decision frames exist, independent of entry permission; cloud shadow reports are separate |
 | `INTRADAY_REPLAY_MAX_DAYS` | `93` | Maximum calendar days per dashboard comparison |
-| `INTRADAY_SUPABASE_KEY` | secret, `@bws` in template | Legacy cloud research credential; never a fallback for a missing local key. Research does not borrow the ordinary trading key. |
+| `INTRADAY_SUPABASE_KEY` | secret, `@bws` in template | Same-project service-role credential for legacy cloud research and the executor's private manual-trading tables. Compose maps it to `SUPABASE_KEY` only in execution-agent, even with local research. Never a fallback for a missing local research key. |
 
 Apply `migrations/20260930_add_intraday_research.sql`,
 `migrations/20260930_add_intraday_shadow.sql` and
@@ -1104,6 +1104,17 @@ images. Persist `TRADING_CONTROL_PATH`: it stores modes, requests, fixed-policy
 mirrors, fills, cash reservations and protective identities. Initial mode remains
 CALIBRATING. Confirmed mode changes affect only NEW purchases; existing policies
 and protection never change. Old unresolved handovers/orders require reconciliation.
+
+The host `SUPABASE_KEY` remains the ordinary credential for other services.
+Compose overrides that name only inside `execution-agent` with the resolved
+`INTRADAY_SUPABASE_KEY` from the host `.env`; keep this existing Bitwarden secret
+server-side and for the same `SUPABASE_URL` project. Missing/empty input fails
+Compose configuration, with no ordinary-key fallback. Nonempty values still need
+valid service-role permissions; `@bws` is only a template sentinel.
+Recreate the executor after a credential change, preserving its control volume
+and gateway session. Its own diagnostics now use this private credential too;
+the watchdog and other services keep their existing independent key selection.
+See `decisions/2026-12-14_executor-private-supabase-key.md` for why.
 
 Protocol-2 safety limits: 60-second previews, 90-second capability/cash freshness,
 five-second real-time quotes, at least $1 price, at most 2% bid/ask spread,

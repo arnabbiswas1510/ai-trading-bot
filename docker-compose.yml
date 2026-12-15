@@ -47,6 +47,8 @@ services:
       - .env
       - approved_strategy.env
     environment:
+      # Manual ownership/accounting tables require the private backend role.
+      - SUPABASE_KEY=${INTRADAY_SUPABASE_KEY:?Set INTRADAY_SUPABASE_KEY in the host .env to the same-project service-role key}
       - IB_GATEWAY_HOST=ib-gateway
       - IB_GATEWAY_PORT=4000
       - TRADING_CONTROL_PATH=/app/control/trading-control.sqlite3
