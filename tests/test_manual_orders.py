@@ -64,6 +64,19 @@ def broker(shares=10):
     ib.accountValues.return_value = [NS(account="TEST", tag=tag, currency="USD", value="10000")
                                      for tag in ("SettledCash", "TotalCashValue", "AvailableFunds", "NetLiquidation")]
     ib.accountValues.return_value.append(NS(account="TEST", tag="GrossPositionValue", currency="USD", value="0"))
+    ib.accountValues.return_value.append(NS(account="TEST", tag="CashBalance", currency="USD", value="10000"))
+    adapter = IB()
+    ib.wrapper = adapter.wrapper
+    ib.errorEvent = adapter.errorEvent
+    ib._run.side_effect = adapter._run
+
+    def download(req_id, selected, model, ledger):
+        for value in ib.accountValues.return_value:
+            ib.wrapper.accountUpdateMulti(req_id, value.account, getattr(value, "modelCode", ""),
+                                          value.tag, value.value, value.currency)
+        ib.wrapper.accountUpdateMultiEnd(req_id)
+
+    ib.client.reqAccountUpdatesMulti.side_effect = download
     ib.whatIfOrder.return_value = NS(maxCommission="1", commissionCurrency="USD", warningText="")
     return ib
 
@@ -426,7 +439,7 @@ def test_stale_command_heartbeat_does_not_expire_protective_authority(ready):
 
 def test_equity_minus_gross_caps_cash_inflated_by_unsettled_external_purchase(ready):
     ib = broker(0)
-    ib.accountValues.return_value[-1].value = "9000"
+    next(v for v in ib.accountValues.return_value if v.tag == "GrossPositionValue").value = "9000"
     assert worker.broker_snapshot(ib, "TEST")[1] == 100000
 
 

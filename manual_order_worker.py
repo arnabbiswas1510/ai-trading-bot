@@ -1,6 +1,7 @@
 """Execution-agent-only adapter for confirmed real purchases and sales."""
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+import asyncio
 import json
 import math
 import os
@@ -9,7 +10,7 @@ import fcntl
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from ib_insync import Stock, LimitOrder
+from ib_insync import AccountValue, Stock, LimitOrder
 from ib_insync.util import UNSET_DOUBLE
 
 import manual_orders as store
@@ -117,13 +118,99 @@ def restore_ownership(client):
     return rows
 
 
+def fresh_cash_values(ib, selected):
+    """Download only this request's account-wide values, never the SDK cache."""
+    req_id = ib.client.getReqId()
+    future = ib.wrapper.startReq(req_id)
+    values = []
+    errors = []
+    original = ib.wrapper.accountUpdateMulti
+
+    def collect(request_id, owner, model, tag, value, currency):
+        if request_id == req_id and owner == selected and model == "" and not future.done():
+            values.append(AccountValue(owner, tag, value, currency, model))
+        original(request_id, owner, model, tag, value, currency)
+
+    def request_error(request_id, code, message, contract):
+        if request_id == req_id:
+            error = store.ManualOrderError(
+                f"Broker cash snapshot rejected (IBKR error {code}); purchases remain blocked.")
+            errors.append(error)
+            if not future.done():
+                future.set_exception(error)
+
+    ib.wrapper.accountUpdateMulti = collect
+    ib.errorEvent += request_error
+    try:
+        # Like the observer's download, a unique multi-account request avoids
+        # taking over or re-waiting on the executor's legacy subscription.
+        ib.client.reqAccountUpdatesMulti(req_id, selected, "", False)
+        ib._run(asyncio.wait_for(future, 10))
+        if errors:
+            raise errors[0]
+        if not ib.isConnected():
+            raise store.ManualOrderError("Broker disconnected during cash snapshot; purchases remain blocked.")
+        return values
+    except TimeoutError as exc:
+        raise store.ManualOrderError("Broker cash snapshot timed out; purchases remain blocked.") from exc
+    except ConnectionError as exc:
+        raise store.ManualOrderError("Broker disconnected during cash snapshot; purchases remain blocked.") from exc
+    finally:
+        ib.wrapper.accountUpdateMulti = original
+        ib.errorEvent -= request_error
+        try:
+            ib.client.cancelAccountUpdatesMulti(req_id)
+        finally:
+            future.cancel()
+            ib.wrapper._endReq(req_id)
+            ib.wrapper._results.pop(req_id, None)
+
+
+def settled_cash(values, today):
+    amounts = set()
+    for value in values:
+        if value.currency != "USD":
+            continue
+        if value.tag == "SettledCash":
+            amounts.add(number(value.value))
+        elif value.tag == "SettledCashByDate":
+            parts = value.value.split(":") if isinstance(value.value, str) else []
+            if len(parts) != 2 or len(parts[0]) != 8 or not parts[0].isascii() or not parts[0].isdigit():
+                raise store.ManualOrderError("Unsupported USD settlement schedule; purchases remain blocked.")
+            try:
+                settlement_date = datetime.strptime(parts[0], "%Y%m%d").date()
+            except ValueError as exc:
+                raise store.ManualOrderError("Invalid USD settlement date; purchases remain blocked.") from exc
+            if settlement_date != today:
+                raise store.ManualOrderError("USD settlement date is not today; purchases remain blocked.")
+            amounts.add(number(parts[1]))
+    if len(amounts) != 1:
+        raise store.ManualOrderError("Missing/ambiguous USD settled cash; no borrowing is authorized.")
+    return amounts.pop()
+
+
+def currency_cash(values):
+    balances = {}
+    for value in values:
+        if value.tag not in ("CashBalance", "$LEDGER-CashBalance") or value.currency == "BASE":
+            continue
+        if not value.currency:
+            raise store.ManualOrderError("Missing cash ledger currency; purchases remain blocked.")
+        amount = number(value.value)
+        if amount < 0:
+            raise store.ManualOrderError("Negative currency cash balance: manual buying blocked.")
+        balances.setdefault(value.currency, set()).add(amount)
+    if "USD" not in balances or any(len(amounts) != 1 for amounts in balances.values()):
+        raise store.ManualOrderError("Missing/ambiguous currency cash ledger; no borrowing is authorized.")
+    return next(iter(balances["USD"]))
+
+
 def broker_snapshot(ib, selected):
     positions = require_no_short_positions(ib, selected)
     previous = ib.RequestTimeout
     try:
         ib.RequestTimeout = 10
         trades = ib.reqAllOpenOrders()
-        ib.reqAccountUpdates(selected)
     finally:
         ib.RequestTimeout = previous
     if not isinstance(trades, list) or not ib.isConnected():
@@ -138,7 +225,7 @@ def broker_snapshot(ib, selected):
                 order.action == "SELL" and store.registered_order(trade)
                 and order.orderType in ("STP", "TRAIL", "LMT") and order.tif == "GTC"):
             raise store.ManualOrderError("Unreserved/open broker orders exist; finish them before another manual buy.")
-    values = ib.accountValues(selected)
+    values = fresh_cash_values(ib, selected)
     def tag(name):
         matches = {number(v.value) for v in values
                    if v.account == selected and v.tag == name and v.currency == "USD"}
@@ -154,10 +241,9 @@ def broker_snapshot(ib, selected):
     # Equity less gross exposure caps that cash even for purchases made outside
     # this queue, whose debits are not in held_reservations().
     uninvested_equity = tag("NetLiquidation") - gross
-    cash = min(tag("SettledCash"), tag("TotalCashValue"), tag("AvailableFunds"), uninvested_equity)
-    if any(number(v.value) < 0 for v in values
-           if v.account == selected and v.tag == "CashBalance" and v.currency != "BASE"):
-        raise store.ManualOrderError("Negative currency cash balance: manual buying blocked.")
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    cash = min(settled_cash(values, today), currency_cash(values),
+               tag("TotalCashValue"), tag("AvailableFunds"), uninvested_equity)
     return positions, max(0, int(cash * 100))
 
 

@@ -42,11 +42,26 @@ authorize a purchase. The worker refreshes them after requests and outcomes.
 Conservative available USD cash is:
 
 ```
-max(0, min(SettledCash, TotalCashValue, AvailableFunds,
+max(0, min(settled USD cash, USD currency-ledger cash, TotalCashValue, AvailableFunds,
            NetLiquidation - GrossPositionValue) - retained purchase reservations)
 ```
 
-Negative currency cash balances block purchases. Margin buying power is never
+Cash comes from a newly completed, request-scoped account download, not an
+already active subscription or the SDK's accumulated cache. The worker uses
+`reqAccountUpdatesMulti` for the explicitly selected account and account-wide
+model, cancels its own subscription afterward, and leaves the executor's normal
+account stream intact. Each download has a 10-second limit.
+
+Settled USD cash accepts scalar `SettledCash` or the observed single-entry
+`SettledCashByDate` format `YYYYMMDD:amount`, dated **today in America/New_York**.
+Both must agree if present. BASE/segment/model values are not substitutes.
+Stale or future dates, missing values, conflicting values and unsupported
+multi-entry settlement schedules display an explicit unavailable reason rather
+than authorizing spending.
+
+Currency balances accept `CashBalance` and `$LEDGER-CashBalance`. An unambiguous
+USD ledger is required and caps spending, so positive foreign-currency cash cannot
+implicitly fund a USD purchase. Negative or invalid currency balances block purchases. Margin buying power is never
 used alone. Sale proceeds are not immediately recycled. Reservations remain
 through **two completed subsequent trading sessions** after a terminal buy,
 except confirmed zero-fill cancellations. This intentionally can subtract a
@@ -55,6 +70,13 @@ every last dollar. Automatic new entries also wait until these reservations are
 released by the worker, so their older cash-sizing path cannot double-spend an
 unsettled manual purchase. This does not turn the saved entry switch OFF or stop
 protective exits.
+
+A cash-download timeout displays its specific reason and clears the usable cash
+amount; a previously displayed balance cannot authorize a new purchase. A
+cash-only failure does not block an independently validated sale. For other
+worker failures, a fresh heartbeat displays the worker's reported reason rather
+than calling the whole executor stale. Stale or future-dated snapshots remain
+unusable. See `decisions/2026-12-30_ibkr-manual-cash-snapshots.md` for why.
 
 Enter an arbitrary supported USD stock/ETF symbol and a positive dollar cap with
 up to two decimals, or choose **Use remaining available cash**. **Review purchase**

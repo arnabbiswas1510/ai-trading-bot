@@ -414,6 +414,14 @@ It works with automatic entry permission ON or OFF; pending manual requests and
 retained cash reservations veto competing automated entries. The saved permission
 is unchanged. Allocations are confirmed one ticker at a time.
 
+Manual cash checks use newly completed, account-scoped IBKR downloads rather
+than restarting the legacy account subscription or trusting cached values.
+They accept today's USD dated settlement field as well as scalar settled cash,
+require the USD currency ledger, reject currency debt, and retain all other
+cash caps and purchase reservations. Unsupported settlement schedules or
+timeouts block buys with an explicit reason; they never authorize borrowing.
+See `decisions/2026-12-30_ibkr-manual-cash-snapshots.md` for why.
+
 Purchases in LIVE receive immutable BOT management with MANUAL entry origin;
 CALIBRATING purchases remain MANUAL-managed. Later mode changes affect only new
 purchases, and a mode change invalidates an earlier purchase preview. Both modes

@@ -3,6 +3,13 @@
 Date: 2026-12-11
 Status: Accepted
 
+> Cash integration clarification - 2026-12-30: fresh cash uses request-scoped
+> account downloads, supports today's dated settlement field, and checks both
+> currency-ledger tag formats. The no-borrowing contract is unchanged; actual USD
+> ledger cash additionally caps the budget. See
+> `2026-12-30_ibkr-manual-cash-snapshots.md`. The original decision below remains
+> the record of the standalone trading design.
+
 > Implementation clarification — 2026-12-11, before patch 130 delivery:
 > manual trims use recorded execution IDs, not an advanced timestamp cutoff,
 > to separate their proceeds and fees from later automatic exits. Acknowledged

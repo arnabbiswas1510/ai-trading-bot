@@ -16,7 +16,8 @@ export function purchaseBlocked(data, now = Date.now() / 1000) {
   if (data.automation_locked) return 'An old management change needs operator reconciliation in IBKR.';
   if (data.orders.some(order => activeOrderStates.has(order.state) ||
       (order.protocol === 2 && order.order_id != null && !order.booked))) return 'Finish the current request and its accounting/protection recovery first.';
-  if (!data.ready || !data.agent_seen || now - data.agent_seen > 90) return 'Execution agent unavailable or stale. Wait for a ready update.';
+  if (!data.agent_seen || now < data.agent_seen || now - data.agent_seen > 90) return 'Execution agent unavailable or stale. Wait for a ready update.';
+  if (!data.ready) return data.agent_detail || 'Execution agent is not ready. Wait for a ready update.';
   return '';
 }
 

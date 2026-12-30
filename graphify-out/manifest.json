@@ -285,8 +285,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797303828.212562,
-    "ast_hash": "b97880eb1426279920ac2f15130cceb2",
+    "mtime": 1798671317.0504951,
+    "ast_hash": "b8fc0da9a149412234d30e02c71738ea",
     "semantic_hash": ""
   },
   "backend/requirements.txt": {
@@ -300,8 +300,8 @@
     "semantic_hash": ""
   },
   "docs/buy_logic.md": {
-    "mtime": 1797014142.3844638,
-    "ast_hash": "4a5a014e520198644296ef20c34049b7",
+    "mtime": 1798671317.0321214,
+    "ast_hash": "0835b8672ee662aebaa2c13ee48b8ea6",
     "semantic_hash": ""
   },
   "docs/configuration.md": {
@@ -900,8 +900,8 @@
     "semantic_hash": ""
   },
   "docs/retired_code.md": {
-    "mtime": 1797014187.6215713,
-    "ast_hash": "fc62a495db36a2251888db1d44d1b838",
+    "mtime": 1798671125.9197705,
+    "ast_hash": "7cb8b692f59d9c096d3881a696c92d81",
     "semantic_hash": ""
   },
   "tests/test_dashboard_pricing.py": {
@@ -2590,18 +2590,18 @@
     "semantic_hash": ""
   },
   "frontend/scripts/test-manual-orders.mjs": {
-    "mtime": 1797014449.6365194,
-    "ast_hash": "3fe92f21e8de1fc59519741c4b828648",
+    "mtime": 1798671201.9093723,
+    "ast_hash": "52e42db41387462732fdda28b2c378bc",
     "semantic_hash": ""
   },
   "frontend/src/components/ManualOrders.jsx": {
-    "mtime": 1797014436.1126974,
-    "ast_hash": "3d3b46db8c146298f70ff59f947f5375",
+    "mtime": 1798671154.4661636,
+    "ast_hash": "a04394869b07dd41ecfb54564709deac",
     "semantic_hash": ""
   },
   "manual_order_worker.py": {
-    "mtime": 1797015173.4786155,
-    "ast_hash": "d1dac4d5b0af5ab2c8df41b19bccd10d",
+    "mtime": 1798671201.8756301,
+    "ast_hash": "e906ffaab5f9adac9759d2228998d02f",
     "semantic_hash": ""
   },
   "manual_orders.py": {
@@ -2620,8 +2620,8 @@
     "semantic_hash": ""
   },
   "tests/test_manual_orders.py": {
-    "mtime": 1797013654.539217,
-    "ast_hash": "c5cd58e8ef5be96af13c73253a487934",
+    "mtime": 1798671201.888537,
+    "ast_hash": "40b1be9517890a2d089c1a31649e90b4",
     "semantic_hash": ""
   },
   "decisions/2026-12-11_operator-orders-and-management-modes.md": {
@@ -2630,13 +2630,13 @@
     "semantic_hash": ""
   },
   "docs/manual_trading.md": {
-    "mtime": 1797303828.1776795,
-    "ast_hash": "c5a86b8c00f372a3d3227a83945778a6",
+    "mtime": 1798671317.0199354,
+    "ast_hash": "f9301301b3fb850e5e44072a7135ba15",
     "semantic_hash": ""
   },
   "frontend/src/lib/manualOrders.js": {
-    "mtime": 1797014436.0954287,
-    "ast_hash": "9dcb2c850b4bfe1b45ab4be6abcb1ef8",
+    "mtime": 1798671154.4583318,
+    "ast_hash": "5e0f44f228a51f7c41c1b97c9f401b50",
     "semantic_hash": ""
   },
   "tests/test_manual_orders_access.py": {
@@ -2670,13 +2670,23 @@
     "semantic_hash": ""
   },
   "decisions/2026-12-11_standalone-manual-trading.md": {
-    "mtime": 1797015428.771498,
-    "ast_hash": "ed8b16e15eb62e7d8b01562ab70f938a",
+    "mtime": 1798671317.0572915,
+    "ast_hash": "ff14c602eaf8966978b247ea6e1d4012",
     "semantic_hash": ""
   },
   "decisions/2026-12-14_executor-private-supabase-key.md": {
     "mtime": 1797303828.1537545,
     "ast_hash": "57cb6c78cff30dc2070c73cea339b73e",
+    "semantic_hash": ""
+  },
+  "tests/test_manual_cash.py": {
+    "mtime": 1798671316.9963746,
+    "ast_hash": "8b17dff5a09bd38d9ab7d92cc0ca52a4",
+    "semantic_hash": ""
+  },
+  "decisions/2026-12-30_ibkr-manual-cash-snapshots.md": {
+    "mtime": 1798671317.0072725,
+    "ast_hash": "95465287a575a1dd196a17861b3ee30c",
     "semantic_hash": ""
   }
 }

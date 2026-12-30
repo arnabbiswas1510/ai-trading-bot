@@ -44,9 +44,9 @@ export default function ManualOrders() {
   const data = view.data;
   const live = data?.mode.mode === 'LIVE';
   const blocked = purchaseBlocked(data, now);
-  const stale = !data?.ready || !data?.agent_seen || now - data.agent_seen > 90;
+  const stale = !data?.ready || !data?.agent_seen || now < data.agent_seen || now - data.agent_seen > 90;
   const cash = data?.cash;
-  const cashFresh = cash?.available_cents != null && now - cash.as_of <= 90 && now >= cash.as_of && !stale;
+  const cashFresh = cash?.available_cents != null && !cash.error && now - cash.as_of <= 90 && now >= cash.as_of && !stale;
   const selected = data?.holdings.find(p => p.ticker === ticker);
   const visible = data?.orders.filter((o, i) => i === 0 || activeOrderStates.has(o.state) ||
     (o.protocol === 2 && o.order_id != null && !o.booked)) || [];

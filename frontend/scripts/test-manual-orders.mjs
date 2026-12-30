@@ -123,8 +123,10 @@ for (const mode of ['CALIBRATING', 'LIVE']) {
     assert.equal(helpers.purchaseBlocked({ ...f.data, orders: [{ protocol: 1, state, order_id: 7, booked: 0 }] }), '');
   }
   assert.match(helpers.purchaseBlocked({ ...f.data, automation_locked: true }), /management change/);
-  assert.match(helpers.purchaseBlocked({ ...f.data, ready: false }), /stale/);
+  assert.equal(helpers.purchaseBlocked({ ...f.data, ready: false }), 'Offline executor');
+  assert.match(helpers.purchaseBlocked({ ...f.data, ready: false, agent_detail: '' }), /not ready/);
   assert.match(helpers.purchaseBlocked({ ...f.data, agent_seen: Date.now() / 1000 - 91 }), /stale/);
+  assert.match(helpers.purchaseBlocked({ ...f.data, agent_seen: Date.now() / 1000 + 60 }), /stale/);
 }
 assert.match(helpers.purchaseBlocked(null), /Waiting/);
 
@@ -260,6 +262,27 @@ function previewOrder(action, policy = 'MANUAL', changes = {}) {
       estimated_proceeds_cents: 3000, protection: [{ order_id: 5 }], entry_origin: 'BOT', position: { ticker: 'SPY' } },
     ...changes,
   };
+}
+
+{
+  const data = snapshot();
+  data.ready = false;
+  data.agent_detail = 'Manual worker blocked (TimeoutError); check execution-agent logs.';
+  const ui = componentView(data);
+  assert.match(markup(ui.render()), /Manual worker blocked \(TimeoutError\)/);
+  assert.doesNotMatch(markup(ui.render()), /Execution agent unavailable or stale/);
+  assert.ok(button(ui, 'Review purchase').props.disabled);
+}
+{
+  const data = snapshot();
+  data.cash.error = 'Broker cash snapshot timed out; purchases remain blocked.';
+  const ui = componentView(data);
+  assert.match(markup(ui.render()), /Broker cash snapshot timed out/);
+  assert.doesNotMatch(markup(ui.render()), /\$1,234\.56/);
+  assert.ok(button(ui, 'Review purchase').props.disabled);
+  await click(ui, 'Sell');
+  assert.equal(button(ui, 'Review sale').props.disabled, false,
+    'A cash-only failure must not disable independently validated sales');
 }
 
 for (const mode of ['CALIBRATING', 'LIVE']) {

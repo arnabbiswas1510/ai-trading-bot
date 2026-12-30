@@ -978,6 +978,13 @@ IBKR reconciliation. Whole-share IOC limits may fill partly or not at all; unkno
 outcomes never auto-resubmit. Accounting and recovery are durable, not globally
 atomic with IBKR.
 
+Manual cash uses fresh, completed IBKR account downloads and supports today's
+`SettledCashByDate` as well as scalar `SettledCash`. USD ledger cash caps the
+budget, and negative currency balances block purchases. Missing, unsupported or
+timed-out cash evidence displays a specific reason, never an estimated spending
+balance. The worker does not re-request the executor's active legacy account
+subscription. See `decisions/2026-12-30_ibkr-manual-cash-snapshots.md` for why.
+
 Apply the original ownership migration if missing, then
 `migrations/20261211_standalone_manual_trading.sql` to live Supabase. Deploy matching
 protocol-2 web/executor images and preserve the shared control volume; unresolved

@@ -3,6 +3,24 @@
 Every rule, constant or code path deliberately deleted from this repository is
 recorded here **before** it is removed.
 
+## 2026-12-30: Repeated legacy account subscription for manual cash
+
+**Replaced:** the `reqAccountUpdates(selected)` refresh and scalar-only
+`SettledCash` lookup in `manual_order_worker.py::broker_snapshot`. The related
+cash fixtures live in `tests/test_manual_orders.py`. This path was active in
+production: read-only diagnosis reproduced its timeout and rejection of IBKR's
+dated settlement field. The diagnostic did not submit any orders.
+
+The old refresh waited for another completion on an already active legacy
+subscription. It also missed `SettledCashByDate` and `$LEDGER-CashBalance`.
+Request-scoped account downloads and explicit settlement/ledger parsing replace
+those assumptions; cash authorization and the no-borrowing rule are retained,
+not retired. See `decisions/2026-12-30_ibkr-manual-cash-snapshots.md`.
+
+Recover the old path with `git show a3d39bc:manual_order_worker.py`. Restore it
+only if a supported broker API guarantees a fresh completed download on every
+call and supplies all required cash fields; never restore cached-cash fallback.
+
 ## 2026-12-11: Global UI-holding handover and extra LIVE password
 
 **Retired:** `MANUAL_ORDER_PASSWORD`, `authorize`, `_failed_passwords`,
