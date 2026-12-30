@@ -16,6 +16,7 @@ from ib_insync.util import UNSET_DOUBLE
 import manual_orders as store
 import trading_control
 from broker_positions import require_no_short_positions
+from ibkr_data import build_ibkr_price_map
 from market_calendar import session_bounds
 
 
@@ -203,6 +204,61 @@ def currency_cash(values):
     if "USD" not in balances or any(len(amounts) != 1 for amounts in balances.values()):
         raise store.ManualOrderError("Missing/ambiguous currency cash ledger; no borrowing is authorized.")
     return next(iter(balances["USD"]))
+
+
+def holding_valuation(position, mark, previous, now):
+    """Display-only marks; never supply these to order or protection decisions."""
+    def finite(value):
+        return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and math.isfinite(value) and abs(value) < UNSET_DOUBLE)
+
+    empty = {"current_price": None, "market_value": None, "unrealized_pnl": None,
+             "price_source": "UNAVAILABLE", "price_status": "UNAVAILABLE",
+             "ibkr_synced_at": None, "valuation_estimated": False}
+    if (mark is not None and mark.account == position.account
+            and mark.contract.conId == position.contract.conId
+            and mark.contract.symbol == position.contract.symbol
+            and mark.position == position.position
+            and finite(mark.marketPrice) and mark.marketPrice > 0
+            and finite(mark.marketValue) and mark.marketValue > 0
+            and finite(mark.unrealizedPNL)):
+        pnl = mark.unrealizedPNL
+        estimated = not getattr(mark, "unrealizedPNLReported", True)
+        if estimated:
+            if not finite(position.avgCost) or position.avgCost <= 0:
+                return empty
+            pnl = mark.marketValue - position.avgCost * position.position
+            if not finite(pnl):
+                return empty
+        return {"current_price": mark.marketPrice, "market_value": mark.marketValue,
+                "unrealized_pnl": pnl, "price_source": "IBKR",
+                "price_status": "CURRENT", "ibkr_synced_at": now.isoformat(),
+                "valuation_estimated": estimated}
+    if not previous or previous.get("ticker") != position.contract.symbol:
+        return empty
+    try:
+        observed = datetime.fromisoformat(previous["ibkr_synced_at"])
+    except (KeyError, TypeError, ValueError):
+        return empty
+    price = previous.get("current_price")
+    if (observed.tzinfo is None or observed > now or not finite(price) or price <= 0
+            or previous.get("price_source") != "IBKR"):
+        return empty
+    unchanged = (previous.get("shares") == position.position
+                 and previous.get("buy_price") == position.avgCost)
+    value, pnl = previous.get("market_value"), previous.get("unrealized_pnl")
+    if not unchanged or not finite(value) or value <= 0 or not finite(pnl):
+        if not finite(position.position) or position.position <= 0 or not finite(position.avgCost) or position.avgCost <= 0:
+            return empty
+        value = price * position.position
+        pnl = value - position.avgCost * position.position
+        if not finite(value) or not finite(pnl):
+            return empty
+        unchanged = False
+    return {"current_price": price, "market_value": value, "unrealized_pnl": pnl,
+            "price_source": "IBKR", "price_status": "LAST_KNOWN",
+            "ibkr_synced_at": previous["ibkr_synced_at"],
+            "valuation_estimated": not unchanged or bool(previous.get("valuation_estimated"))}
 
 
 def broker_snapshot(ib, selected):
@@ -632,12 +688,20 @@ class ManualOrderWorker:
 
     def holdings(self, client, detail=None):
         from manual_sales import ledger_position, sale_inventory
-        with store.transaction() as conn:
-            claims = [dict(r) for r in conn.execute("SELECT * FROM manual_ownership")]
         selected = account(self.ib)
+        with store.transaction(read_only=True) as conn:
+            claims = [dict(r) for r in conn.execute("SELECT * FROM manual_ownership")]
+            previous = {r["con_id"]: json.loads(r["snapshot"]) for r in conn.execute(
+                "SELECT con_id,snapshot FROM manual_position_marks WHERE account=?", (selected,))}
         positions = require_no_short_positions(self.ib, selected)
-        marks = {p.contract.conId: p for p in self.ib.portfolio(selected)}
+        previous_timeout = self.ib.RequestTimeout
+        try:
+            self.ib.RequestTimeout = 10
+            marks = build_ibkr_price_map(self.ib, force=True)
+        finally:
+            self.ib.RequestTimeout = previous_timeout
         holdings = []
+        new_marks = []
         if any(claim["account"] != selected for claim in claims):
             raise store.ManualOrderError("Configured account differs from persistent manual ownership.")
         for position in positions:
@@ -650,30 +714,34 @@ class ManualOrderWorker:
                 policy = conn.execute("SELECT * FROM position_policy WHERE ticker=?", (ticker,)).fetchone()
             management = policy["management_policy"] if policy else (
                 recorded.get("management_policy") or "BOT" if recorded else "MANUAL")
-            mark = marks.get(position.contract.conId)
-            valid = mark and mark.position == qty and math.isfinite(mark.marketPrice) and mark.marketPrice > 0
+            valuation = holding_valuation(position, marks.get(ticker), previous.get(position.contract.conId),
+                                          datetime.now(timezone.utc))
             available_to_sell, sell_error = 0, None
             try:
                 available_position, _ = sale_inventory(self.ib, selected, ticker)
                 available_to_sell = int(available_position.position)
             except store.ManualOrderError as exc:
                 sell_error = str(exc)
-            holdings.append({
+            holding = {
                 "ticker": ticker, "shares": qty,
                 "available_to_sell": available_to_sell, "sell_blocked_reason": sell_error,
                 "entry_origin": policy["order_origin"] if policy else (recorded.get("entry_origin") or "LEGACY UNKNOWN" if recorded else "EXTERNAL UNKNOWN"),
                 "buy_price": position.avgCost if position else None,
-                "current_price": mark.marketPrice if valid else None,
-                "market_value": mark.marketValue if valid else None,
-                "unrealized_pnl": mark.unrealizedPNL if valid else None,
-                "price_source": "IBKR" if valid else "UNAVAILABLE",
-                "ibkr_synced_at": datetime.now(timezone.utc).isoformat(),
+                **valuation,
                 "management": management,
-            })
-            if valid:
+            }
+            holdings.append(holding)
+            if valuation["price_status"] == "CURRENT":
+                new_marks.append((selected, position.contract.conId, json.dumps(holding)))
                 with store.transaction() as conn:
                     conn.execute("UPDATE ui_management SET peak=MAX(peak,?) WHERE ticker=?",
-                                 (mark.marketPrice, ticker))
+                                 (valuation["current_price"], ticker))
+        with store.transaction() as conn:
+            active = {p.contract.conId for p in positions if p.position > 0}
+            for con_id in previous.keys() - active:
+                conn.execute("DELETE FROM manual_position_marks WHERE account=? AND con_id=?", (selected, con_id))
+            conn.executemany("INSERT INTO manual_position_marks VALUES(?,?,?) "
+                             "ON CONFLICT(account,con_id) DO UPDATE SET snapshot=excluded.snapshot", new_marks)
         cash = {"available_cents": None, "as_of": time.time(), "source": "IBKR",
                 "account_hint": selected[-4:], "error": None}
         try:

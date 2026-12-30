@@ -280,13 +280,13 @@
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1796919124.874462,
-    "ast_hash": "4a70b47d9747d2c1febce82981343238",
+    "mtime": 1798673112.193554,
+    "ast_hash": "4abbe566743f5d63512d033efe52b929",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798671317.0504951,
-    "ast_hash": "b8fc0da9a149412234d30e02c71738ea",
+    "mtime": 1798673643.1504312,
+    "ast_hash": "01eae66a9bd217b3e2b57deb46909190",
     "semantic_hash": ""
   },
   "backend/requirements.txt": {
@@ -300,8 +300,8 @@
     "semantic_hash": ""
   },
   "docs/buy_logic.md": {
-    "mtime": 1798671317.0321214,
-    "ast_hash": "0835b8672ee662aebaa2c13ee48b8ea6",
+    "mtime": 1798673643.1604464,
+    "ast_hash": "beefa3d667a3f2e3f847432dd15d4454",
     "semantic_hash": ""
   },
   "docs/configuration.md": {
@@ -880,8 +880,8 @@
     "semantic_hash": ""
   },
   "tests/test_position_price.py": {
-    "mtime": 1788969145.1923847,
-    "ast_hash": "d0dec7a50082b193862085a2e55a56ee",
+    "mtime": 1798673741.9228978,
+    "ast_hash": "a29a5e82acdce9216a23346f0656cd96",
     "semantic_hash": ""
   },
   "decisions/2026-09-04_ibkr-first-live-pricing.md": {
@@ -900,8 +900,8 @@
     "semantic_hash": ""
   },
   "docs/retired_code.md": {
-    "mtime": 1798672313.804074,
-    "ast_hash": "5cd1fcfb8be7ae76ada7b711d7076f52",
+    "mtime": 1798673472.658237,
+    "ast_hash": "61c9a1f44c30a43a668ebe970ffacd4b",
     "semantic_hash": ""
   },
   "tests/test_dashboard_pricing.py": {
@@ -1540,8 +1540,8 @@
     "semantic_hash": ""
   },
   "ibkr_data.py": {
-    "mtime": 1790563886.038823,
-    "ast_hash": "65a67c5ead4220284c887567bd2042c9",
+    "mtime": 1798673741.8983557,
+    "ast_hash": "8ed888d6ff2942f6cd522f7d242ae72c",
     "semantic_hash": ""
   },
   "market_regime.py": {
@@ -2590,23 +2590,23 @@
     "semantic_hash": ""
   },
   "frontend/scripts/test-manual-orders.mjs": {
-    "mtime": 1798672342.440062,
-    "ast_hash": "1b53f5ce9788778f5d1bed36a792c1ff",
+    "mtime": 1798673539.2794216,
+    "ast_hash": "7b6aebd40a45a6cc76f9a44462042391",
     "semantic_hash": ""
   },
   "frontend/src/components/ManualOrders.jsx": {
-    "mtime": 1798672313.8287904,
-    "ast_hash": "623c6654c56209f79d5adbaa16693010",
+    "mtime": 1798673472.6934016,
+    "ast_hash": "905e52841ff2413524d42cc6e0e8b954",
     "semantic_hash": ""
   },
   "manual_order_worker.py": {
-    "mtime": 1798671201.8756301,
-    "ast_hash": "e906ffaab5f9adac9759d2228998d02f",
+    "mtime": 1798673741.9123085,
+    "ast_hash": "f38f75aacc18435644f8a960fae67085",
     "semantic_hash": ""
   },
   "manual_orders.py": {
-    "mtime": 1797015145.2608447,
-    "ast_hash": "de4b18f57bffbaadb718222e6e45cd8a",
+    "mtime": 1798673472.6691592,
+    "ast_hash": "4fc77c3e0cf93cd5703f2cd5956ba488",
     "semantic_hash": ""
   },
   "migrations/20261211_manual_position_ownership.sql": {
@@ -2620,8 +2620,8 @@
     "semantic_hash": ""
   },
   "tests/test_manual_orders.py": {
-    "mtime": 1798671201.888537,
-    "ast_hash": "40b1be9517890a2d089c1a31649e90b4",
+    "mtime": 1798673539.2669432,
+    "ast_hash": "5a1948f3635130150eb6a8a8146a3c27",
     "semantic_hash": ""
   },
   "decisions/2026-12-11_operator-orders-and-management-modes.md": {
@@ -2630,8 +2630,8 @@
     "semantic_hash": ""
   },
   "docs/manual_trading.md": {
-    "mtime": 1798672313.8402796,
-    "ast_hash": "6bf75852d0372e57dee56e343027c406",
+    "mtime": 1798673643.1279106,
+    "ast_hash": "5b00037a841f5457f68a078d0927691f",
     "semantic_hash": ""
   },
   "frontend/src/lib/manualOrders.js": {
@@ -2670,8 +2670,8 @@
     "semantic_hash": ""
   },
   "decisions/2026-12-11_standalone-manual-trading.md": {
-    "mtime": 1798671317.0572915,
-    "ast_hash": "ff14c602eaf8966978b247ea6e1d4012",
+    "mtime": 1798673643.1715336,
+    "ast_hash": "127342450a93b43401a1bbb234f71161",
     "semantic_hash": ""
   },
   "decisions/2026-12-14_executor-private-supabase-key.md": {
@@ -2687,6 +2687,16 @@
   "decisions/2026-12-30_ibkr-manual-cash-snapshots.md": {
     "mtime": 1798671317.0072725,
     "ast_hash": "95465287a575a1dd196a17861b3ee30c",
+    "semantic_hash": ""
+  },
+  "tests/test_manual_holdings.py": {
+    "mtime": 1798673741.9311998,
+    "ast_hash": "b7b48e2f4b5e08bf3ddcd648da2cc724",
+    "semantic_hash": ""
+  },
+  "decisions/2026-12-30_manual-last-known-valuations.md": {
+    "mtime": 1798673741.941091,
+    "ast_hash": "7bae811f4d0f0f4722236f39f25a2320",
     "semantic_hash": ""
   }
 }

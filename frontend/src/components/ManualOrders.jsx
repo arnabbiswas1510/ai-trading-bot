@@ -171,22 +171,6 @@ export default function ManualOrders() {
         {blocked && <p role="alert" style={warning}>{blocked}</p>}
       </form>
       {visible.map(orderCard)}
-      <details style={{ marginTop: 24 }}><summary>Purchase management default</summary>
-        <p>{data?.mode.mode || 'Unavailable'} · {data ? policyName(data.mode.mode === 'LIVE' ? 'BOT' : 'MANUAL') : 'Waiting for status'}</p>
-        <p>Changes affect NEW purchases only. They do not cancel protection, transfer existing holdings,
-          change automated buying permission, or change the research calibration engine.</p>
-        {['LIVE', 'CALIBRATING'].map(mode => <button className="btn btn-secondary" key={mode} disabled={busy || Boolean(blocked) || data?.mode.mode === mode}
-          onClick={() => action(() => session.current.command('/mode/preview', { request_id: crypto.randomUUID(), target: mode }))}>
-          Review {mode} for new purchases</button>)}
-        {data?.transitions.filter(t => t.state === 'preview').map(t => <p key={t.id}>
-          New purchases: {t.target}. Existing holdings stay unchanged.{' '}
-          <button className="btn btn-secondary" disabled={busy || stale || now > t.expires || Boolean(blocked)} onClick={() => {
-            if (window.confirm(`Use ${t.target} for new purchases ONLY? Existing holdings and their protection will not change.`)) {
-              action(() => session.current.command(`/mode/${t.id}/confirm`, { acknowledgement: `NEW PURCHASES ${t.target}` }));
-            }
-          }}>Confirm purchase default</button>
-        </p>)}
-      </details>
       <h2 style={{ marginTop: 32 }}>Holdings</h2>
       <div className="table-container"><table aria-label="Account holdings">
         <thead><tr><th>Ticker</th><th>Shares</th><th>Buy Price</th><th>Current Price</th><th>Market Value</th><th>Profit/Loss ($)</th><th>Return (%)</th></tr></thead>
@@ -194,7 +178,8 @@ export default function ManualOrders() {
           const performance = holdingPerformance(p);
           const syncedAt = Date.parse(p.ibkr_synced_at);
           const markStale = stale || !Number.isFinite(syncedAt) || now * 1000 < syncedAt || now * 1000 - syncedAt > 90000;
-          const source = performance.price === null ? 'No broker quote' : `IBKR${markStale ? ' · stale' : ''}`;
+          const lastKnown = p.price_status === 'LAST_KNOWN' || markStale;
+          const source = performance.price === null ? 'No broker quote' : `IBKR${lastKnown ? ' · last known' : ''}${p.valuation_estimated ? ' · estimate' : ''}`;
           return <tr key={p.ticker}>
             <td>
               <details>
@@ -211,7 +196,7 @@ export default function ManualOrders() {
             <td>{amount(performance.buyPrice)}</td>
             <td style={{ color: performance.color }}>
               {amount(performance.price)}
-              <div style={{ fontSize: '0.68rem', color: markStale ? 'var(--color-warn)' : 'var(--text-muted)' }}
+              <div style={{ fontSize: '0.68rem', color: lastKnown ? 'var(--color-warn)' : 'var(--text-muted)' }}
                 title={Number.isFinite(syncedAt) ? `Broker snapshot: ${new Date(syncedAt).toLocaleString()}` : 'Broker timestamp unavailable'}>
                 {source}
               </div>

@@ -144,6 +144,10 @@ def create_schema(conn):
             CREATE TABLE IF NOT EXISTS manual_cash (
                 id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS manual_position_marks (
+                account TEXT NOT NULL, con_id INTEGER NOT NULL,
+                snapshot TEXT NOT NULL, PRIMARY KEY(account, con_id)
+            );
             CREATE TABLE IF NOT EXISTS manual_fills (
                 exec_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, evidence TEXT NOT NULL
             );

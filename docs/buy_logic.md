@@ -428,3 +428,8 @@ purchases, and a mode change invalidates an earlier purchase preview. Both modes
 use existing HTTPS/site access protection with no additional password. See
 [manual trading](manual_trading.md) and
 `decisions/2026-12-11_standalone-manual-trading.md` for why.
+
+The manual page has no mode-picker panel; it preserves the saved default and
+still requires the management-specific purchase acknowledgement. Last-known
+holding valuations are display-only and cannot replace fresh cash/quote checks.
+See `decisions/2026-12-30_manual-last-known-valuations.md` for why.

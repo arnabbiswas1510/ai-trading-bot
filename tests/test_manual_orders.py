@@ -56,6 +56,9 @@ def broker(shares=10):
     ib.client.getReqId.side_effect = iter(range(100, 1000))
     contract = Stock("XYZ", "SMART", "USD", conId=10)
     ib.reqPositions.return_value = [NS(account="TEST", contract=contract, position=shares, avgCost=100)]
+    ib.positions.side_effect = lambda: ib.reqPositions.return_value
+    ib.portfolio.return_value = []
+    ib.reqPnLSingle.return_value = NS(value=float("nan"), unrealizedPnL=float("nan"))
     ib.reqAllOpenOrders.return_value = []
     ib.openTrades.return_value = []
     ib.trades.return_value = []

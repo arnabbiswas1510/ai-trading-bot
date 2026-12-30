@@ -3,6 +3,26 @@
 Every rule, constant or code path deliberately deleted from this repository is
 recorded here **before** it is removed.
 
+## 2026-12-30: Manual-page purchase-mode picker and blank-on-missing valuations
+
+**Removed from the browser:** the `Purchase management default` panel and its
+mode preview/confirmation buttons in `frontend/src/components/ManualOrders.jsx`,
+with their UI tests in `frontend/scripts/test-manual-orders.mjs`. The panel was
+active in the operator's production screenshot. Its removal does not reset the
+saved default, change any holding's fixed policy, or remove the backend
+`request_mode` / `confirm_mode` compatibility API.
+
+**Replaced:** `ManualOrderWorker.holdings`' portfolio-only valuation lookup and
+replacement of a last-known mark with nulls. It now uses the existing linked-
+account IBKR pricing path and retains display-only marks in the shared local
+store. The former path produced blank price/value/profit columns in production.
+Whether any order used the picker is not established by this diagnosis.
+
+See `decisions/2026-12-30_manual-last-known-valuations.md`. Restore the old
+presentation/reader with `git show 875aae5:<path>`. Restore a browser mode picker
+only on explicit operator request; restore blank-on-missing valuation behavior
+only if retaining clearly labelled historical marks becomes unsafe.
+
 ## 2026-12-30: Manual trading page's standing prose and refresh button
 
 **Removed:** the always-visible CALIBRATING/LIVE banner, access explanation,

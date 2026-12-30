@@ -129,6 +129,7 @@ class TestBuildIbkrPriceMap:
             s = MagicMock()
             s.value = 1500.0 if conId == 1 else 777.0
             s.unrealizedPnL = 200.0 if conId == 1 else 50.0
+            s.position = 10 if conId == 1 else 5
             return s
         ib.reqPnLSingle.side_effect = _pnl
 

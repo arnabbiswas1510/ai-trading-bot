@@ -26,8 +26,11 @@ Both modes use **real money**, never a simulated account:
 
 Management is fixed **at purchase time**. Changing the purchase default does not
 transfer existing holdings or cancel any protection. A mode change after a buy
-preview invalidates that preview. The mode picker has its own confirmation and
-never enables automated buying or changes the research calibration engine.
+preview invalidates that preview. The browser has no purchase-mode picker.
+Removing it does not reset the saved default; each order preview still states
+the purchase policy and requires its matching acknowledgement. Backend mode
+endpoints remain for protocol compatibility and do not enable automated buying
+or change the research calibration engine.
 Existing bot-origin holdings retain bot management. Unknown external holdings
 remain quarantined from automatic management but can be explicitly sold here.
 
@@ -36,8 +39,8 @@ remain quarantined from automatic management but can be explicitly sold here.
 Available cash appears **before entering a ticker**, including when there are no
 holdings. The compact display shows the amount without permanent explanations
 or a cash account/timestamp line. The page polls automatically every five seconds;
-there is no manual refresh button. The purchase default remains in its collapsed
-control, and order-specific acknowledgements and real-order confirmations remain
+there is no manual refresh button or purchase-default panel.
+Order-specific acknowledgements and real-order confirmations remain
 mandatory. The API retains the IBKR source, account suffix and timestamp for
 freshness enforcement. Missing tags,
 conflicting open orders or stale data show **Unavailable**, never an invented
@@ -108,16 +111,37 @@ and confirmation; there is no atomic basket.
 ## Sell: any account holding, explicit quantity and confirmation
 
 The holdings table follows the dashboard's financial layout: ticker, shares,
-buy price, current broker price, market value, dollar profit/loss and percentage
-return since purchase. Dollar profit/loss uses IBKR's unrealized value; percentage
+buy price, latest known broker price, market value, dollar profit/loss and percentage
+return since purchase. Dollar profit/loss prefers IBKR's unrealized value; percentage
 return divides it by buy price times shares. Gains are green with a plus sign,
-losses red with a minus sign, and unchanged values neutral. Missing broker values
-display a dash, never a fabricated zero or a cost-basis quote. A short IBKR/stale
-label identifies quote status; the snapshot time is in its tooltip.
+losses red with a minus sign, and unchanged values neutral.
+
+The executor uses the same linked-account broker valuation path as ordinary
+reconciliation: portfolio marks when available, otherwise server-computed
+`reqPnLSingle` position values. Good marks are retained in the shared local
+`manual_position_marks` table, keyed by account and contract. If a subsequent
+read has no valid mark, the page keeps the last good numbers and their **original**
+observation timestamp, including across executor restarts. `IBKR · last known`
+labels retained or stale values; the timestamp is in its tooltip and is not an
+exchange-tick timestamp.
+
+If quantity or average acquisition cost changed, the saved price is applied to
+the current broker quantity/cost and labelled `estimate`; the previous lot's
+total or profit is not reused. Missing broker profit is likewise calculated and
+labelled, not fabricated as zero. An observed closed position clears its cache.
+Account/contract/symbol mismatches and invalid or future observation times cannot
+supply a retained valuation. With no good mark ever recorded, values remain
+dashes rather than invented quotes. A newly deployed empty cache must first
+receive a valid broker mark.
+
+These values are **display-only**. They never authorize an order, replace fresh
+bid/ask or inventory checks, or drive protection. The local table is created
+automatically on startup; no Supabase migration is needed. See
+`decisions/2026-12-30_manual-last-known-valuations.md` for why.
 
 Expand a ticker for its management policy, entry origin, available-to-sell shares
 and any sale restriction. These details no longer occupy full table columns.
-This layout does not import dashboard API polling or alter pricing/execution.
+This layout does not import dashboard API polling or alter execution checks.
 
 **Sell** lists all holdings in the explicitly configured account, not just
 UI purchases. Choose positive whole shares or **Sell all available shares**.

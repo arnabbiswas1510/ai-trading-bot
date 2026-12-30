@@ -17,9 +17,11 @@ from __future__ import annotations
 import os
 import time
 import datetime
+import math
 from zoneinfo import ZoneInfo
 
 from ib_insync import IB
+from ib_insync.util import UNSET_DOUBLE
 
 from execution_agent_ref import ea
 
@@ -57,16 +59,17 @@ class _IBKRMark:
     reqPnLSingle fallback is a drop-in for the ib.portfolio() fast path.
     """
     __slots__ = ("contract", "account", "position",
-                 "marketPrice", "marketValue", "unrealizedPNL")
+                 "marketPrice", "marketValue", "unrealizedPNL", "unrealizedPNLReported")
 
     def __init__(self, symbol, account, position, marketPrice,
-                 marketValue, unrealizedPNL, conId=None):
+                 marketValue, unrealizedPNL, conId=None, unrealizedPNLReported=True):
         self.contract      = _MarkContract(symbol, conId)
         self.account       = account
         self.position      = position
         self.marketPrice   = marketPrice
         self.marketValue   = marketValue
         self.unrealizedPNL = unrealizedPNL
+        self.unrealizedPNLReported = unrealizedPNLReported
 
 
 # Marks change negligibly within a monitoring cycle, and every builder below can
@@ -183,12 +186,15 @@ def _pnl_single_price_map(ib: IB, account: str) -> dict:
         for p, s in subs:
             val  = s.value
             upnl = s.unrealizedPnL
-            if val == val and val and p.position:          # NaN-safe, non-zero
+            if (math.isfinite(val) and 0 < val < UNSET_DOUBLE
+                    and s.position == p.position and p.position > 0):
+                pnl_reported = math.isfinite(upnl) and abs(upnl) < UNSET_DOUBLE
                 out[p.contract.symbol] = _IBKRMark(
                     p.contract.symbol, account, p.position,
                     val / float(p.position), val,
-                    upnl if upnl == upnl else 0.0,
+                    upnl if pnl_reported else 0.0,
                     p.contract.conId,
+                    unrealizedPNLReported=pnl_reported,
                 )
 
         for p, _ in subs:

@@ -1,7 +1,13 @@
 # Standalone manual purchases and sales with fixed purchase management
 
 Date: 2026-12-11
-Status: Accepted
+Status: Accepted; browser mode picker superseded by [last-known valuations and picker removal](2026-12-30_manual-last-known-valuations.md)
+
+> UI and valuation clarification - 2026-12-30: the browser no longer offers a
+> purchase-mode picker. The saved default, fixed holding policies and per-order
+> acknowledgements remain unchanged; protocol-2 mode endpoints remain compatible.
+> Manual holdings now retain labelled last-known broker values for display only.
+> See `2026-12-30_manual-last-known-valuations.md`.
 
 > Cash integration clarification - 2026-12-30: fresh cash uses request-scoped
 > account downloads, supports today's dated settlement field, and checks both

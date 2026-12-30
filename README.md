@@ -965,6 +965,14 @@ orders. Management is fixed per purchase: changing mode never transfers existing
 holdings or cancels their protection. Supabase records entry origin, management
 policy and manual sale origin separately.
 
+The manual page has no purchase-mode picker; the saved default and existing
+holding policies are unchanged, and each order preview still requires the
+appropriate management acknowledgement. Holdings use linked-account IBKR
+valuations and retain last-known numbers through missing updates and restarts,
+with their original timestamp and a clear last-known/estimate label. These saved
+values are display-only, never executable quotes or purchase authorization.
+See `decisions/2026-12-30_manual-last-known-valuations.md` for why.
+
 No additional password is required. Existing HTTPS/Cloudflare access is the trust
 boundary: anyone with site access can confirm trades, so restrict direct backend
 access. The separate automated-entry token panel remains on Dashboard, not here.

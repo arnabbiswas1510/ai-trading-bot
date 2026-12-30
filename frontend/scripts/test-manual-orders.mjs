@@ -346,10 +346,18 @@ function previewOrder(action, policy = 'MANUAL', changes = {}) {
 }
 for (const ibkr_synced_at of [undefined, 'invalid', new Date(Date.now() - 91000).toISOString(), new Date(Date.now() + 60000).toISOString()]) {
   const ui = componentView({ ...snapshot(), holdings: [{ ...gainHolding, ibkr_synced_at }] });
-  assert.match(markup(ui.render()), /IBKR · stale/);
+  assert.match(markup(ui.render()), /IBKR · last known/);
   assert.doesNotMatch(markup(ui.render()), /Invalid Date/);
 }
 assert.match(markup(componentView({ ...snapshot(), holdings: [] }).render()), /No holdings/);
+{
+  const data = { ...snapshot(), holdings: [{ ...gainHolding, price_status: 'LAST_KNOWN', valuation_estimated: true }] };
+  const rendered = markup(componentView(data).render());
+  assert.match(rendered, /IBKR · last known · estimate/);
+  assert.match(rendered, /\+\$120\.00/);
+  assert.match(rendered, /\+10\.00%/);
+  assert.doesNotMatch(rendered, /No broker quote/);
+}
 
 for (const mode of ['CALIBRATING', 'LIVE']) {
   const ui = componentView(snapshot(mode));
@@ -359,6 +367,7 @@ for (const mode of ['CALIBRATING', 'LIVE']) {
   assert.doesNotMatch(rendered, /Both modes place REAL orders|Access to this protected site|Refresh status|type="password"/);
   assert.doesNotMatch(rendered, /Broker snapshots, not executable quotes|External\/unidentified orders must be resolved/);
   assert.doesNotMatch(rendered, /Review requests a fresh quote|Retained purchase reservations/);
+  assert.doesNotMatch(rendered, /Purchase management default|Review LIVE for new purchases|Review CALIBRATING for new purchases|Confirm purchase default/);
   assert.match(rendered, /\$1,234\.56/);
   assert.ok(rendered.indexOf('Available cash') < rendered.indexOf('Stock or ETF symbol'),
     'Cash must be visible before entering a ticker, not hidden behind quote preview');
@@ -502,31 +511,7 @@ try {
   await click(expired, 'Discard if not submitted');
   assert.deepEqual(expired.commands, [['/preview-id/discard', {}]]);
 
-  for (const [mode, target] of [['CALIBRATING', 'LIVE'], ['LIVE', 'CALIBRATING']]) {
-    const data = snapshot(mode);
-    const ui = componentView(data);
-    assert.equal(button(ui, `Review ${mode} for new purchases`).props.disabled, true);
-    await click(ui, `Review ${target} for new purchases`);
-    assert.equal(ui.commands.length, 1);
-    assert.equal(ui.commands[0][0], '/mode/preview');
-    assert.equal(ui.commands[0][1].target, target);
-    assert.match(ui.commands[0][1].request_id, /^[0-9a-f-]{36}$/);
-    data.transitions = [{ id: 'mode-id', state: 'preview', target, expires: Date.now() / 1000 + 60 }];
-    ui.setData(data);
-    const rendered = markup(ui.render());
-    assert.match(rendered, /Changes affect NEW purchases only/);
-    assert.match(rendered, /Existing holdings stay unchanged/);
-    assert.match(rendered, /do not cancel protection/);
-    accept = false;
-    await click(ui, 'Confirm purchase default');
-    assert.equal(ui.commands.length, 1);
-    accept = true;
-    await click(ui, 'Confirm purchase default');
-    assert.deepEqual(ui.commands[1], ['/mode/mode-id/confirm', { acknowledgement: `NEW PURCHASES ${target}` }]);
-    assert.match(prompts.at(-1), /new purchases ONLY/);
-    assert.match(prompts.at(-1), /Existing holdings and their protection will not change/);
-    assert.ok(ui.commands.every(([path]) => !path.includes('/unlock')));
-  }
+  assert.doesNotMatch(source, /\/mode\/|Confirm purchase default|Review .* for new purchases/);
 } finally {
   if (originalWindow === undefined) delete globalThis.window;
   else globalThis.window = originalWindow;
