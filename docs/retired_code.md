@@ -3,6 +3,27 @@
 Every rule, constant or code path deliberately deleted from this repository is
 recorded here **before** it is removed.
 
+## 2026-12-30: Manual trading page's standing prose and refresh button
+
+**Removed:** the always-visible CALIBRATING/LIVE banner, access explanation,
+cash explanation/account/timestamp line, review helper paragraph, holdings
+explanation and `Refresh status` button in
+`frontend/src/components/ManualOrders.jsx`. Rendering expectations lived in
+`frontend/scripts/test-manual-orders.mjs`. These were active and visible in the
+operator's production screenshot; use of the refresh button was not measured.
+
+The operator requested a less wordy page and dashboard-style holdings.
+Automatic polling and post-command refresh remain; only the redundant manual
+refresh control is retired. Entry origin, management and quote timestamps are
+relocated into holding details/tooltips, not deleted from the response.
+Order-specific risk acknowledgements, real-order confirmations, unavailable
+data warnings and purchase safeguards remain unchanged.
+
+Restore the previous presentation with `git show 47df9de:<path>`. Restore a
+manual refresh control only if automatic refresh cannot serve a demonstrated
+workflow need; do not restore permanent explanatory banners without a new UX
+requirement. This is a presentation-only change, so no ADR is required.
+
 ## 2026-12-30: Repeated legacy account subscription for manual cash
 
 **Replaced:** the `reqAccountUpdates(selected)` refresh and scalar-only

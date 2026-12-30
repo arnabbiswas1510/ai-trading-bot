@@ -19,8 +19,8 @@ Both modes use **real money**, never a simulated account:
 
 * **CALIBRATING**, the initial purchase default: new purchases are MANUAL-managed.
   The bot does not monitor, stop, scale out, rotate or sell those holdings.
-* **LIVE**: a conspicuous warning explains that new purchases are BOT-managed,
-  including automatic sales. Their actual acquisition fills seed protection.
+* **LIVE**: new purchases are BOT-managed, including automatic sales. The order
+  preview requires acknowledgement of automatic exits. Actual acquisition fills seed protection.
   There is an interval between the fill and verified protection; an error or the
   mode label alone must never be treated as proof that stops are working.
 
@@ -34,7 +34,12 @@ remain quarantined from automatic management but can be explicitly sold here.
 ## Buy: cash first, then preview and confirm
 
 Available cash appears **before entering a ticker**, including when there are no
-holdings. Its source is IBKR, with an account suffix and timestamp. Missing tags,
+holdings. The compact display shows the amount without permanent explanations
+or a cash account/timestamp line. The page polls automatically every five seconds;
+there is no manual refresh button. The purchase default remains in its collapsed
+control, and order-specific acknowledgements and real-order confirmations remain
+mandatory. The API retains the IBKR source, account suffix and timestamp for
+freshness enforcement. Missing tags,
 conflicting open orders or stale data show **Unavailable**, never an invented
 zero or the dashboard's estimated balance. Snapshots older than 90 seconds cannot
 authorize a purchase. The worker refreshes them after requests and outcomes.
@@ -101,6 +106,18 @@ lots with different origins or policies. Each ticker needs a separate preview
 and confirmation; there is no atomic basket.
 
 ## Sell: any account holding, explicit quantity and confirmation
+
+The holdings table follows the dashboard's financial layout: ticker, shares,
+buy price, current broker price, market value, dollar profit/loss and percentage
+return since purchase. Dollar profit/loss uses IBKR's unrealized value; percentage
+return divides it by buy price times shares. Gains are green with a plus sign,
+losses red with a minus sign, and unchanged values neutral. Missing broker values
+display a dash, never a fabricated zero or a cost-basis quote. A short IBKR/stale
+label identifies quote status; the snapshot time is in its tooltip.
+
+Expand a ticker for its management policy, entry origin, available-to-sell shares
+and any sale restriction. These details no longer occupy full table columns.
+This layout does not import dashboard API polling or alter pricing/execution.
 
 **Sell** lists all holdings in the explicitly configured account, not just
 UI purchases. Choose positive whole shares or **Sell all available shares**.

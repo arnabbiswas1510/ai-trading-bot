@@ -15,7 +15,7 @@ const makeComponent = hooks => new Function('React', ...Object.keys(helpers), `$
 const initial = renderToStaticMarkup(React.createElement(makeComponent(React)));
 assert.match(initial, /Manual trading/);
 assert.match(initial, /Loading account status/);
-assert.match(initial, /Both modes place REAL orders/);
+assert.doesNotMatch(initial, /Both modes place REAL orders|Refresh status/);
 assert.match(initial, /Unavailable — awaiting a fresh broker snapshot/);
 assert.doesNotMatch(initial, /type="password"|Confirm real purchase/);
 assert.doesNotMatch(source, /localStorage|sessionStorage/);
@@ -50,10 +50,14 @@ function snapshot(mode = 'CALIBRATING') {
     automated_entries_enabled: false, automation_locked: false,
     cash: { available_cents: 123456, as_of: Date.now() / 1000, source: 'IBKR settled cash', account_hint: '1234', error: '' },
     holdings: [
-      { ticker: 'MANUAL', shares: 12, available_to_sell: 10, entry_origin: 'MANUAL', management: 'MANUAL', market_value: 1200, price_source: 'IBKR' },
-      { ticker: 'BOT', shares: 8, available_to_sell: 8, entry_origin: 'BOT', management: 'BOT', market_value: 800, price_source: 'IBKR' },
-      { ticker: 'EXTERNAL', shares: 5, available_to_sell: 5, entry_origin: 'EXTERNAL', management: 'MANUAL', market_value: 500, price_source: 'IBKR' },
-      { ticker: 'BLOCKED', shares: 4, available_to_sell: 0, entry_origin: 'EXTERNAL', management: 'MANUAL', sell_blocked_reason: 'Unidentified broker order' },
+      { ticker: 'MANUAL', shares: 12, available_to_sell: 10, entry_origin: 'MANUAL', management: 'MANUAL',
+        buy_price: 100, current_price: 110, market_value: 1320, unrealized_pnl: 120, price_source: 'IBKR', ibkr_synced_at: new Date().toISOString() },
+      { ticker: 'BOT', shares: 8, available_to_sell: 8, entry_origin: 'BOT', management: 'BOT',
+        buy_price: 100, current_price: 90, market_value: 720, unrealized_pnl: -80, price_source: 'IBKR', ibkr_synced_at: new Date().toISOString() },
+      { ticker: 'EXTERNAL', shares: 5, available_to_sell: 5, entry_origin: 'EXTERNAL', management: 'MANUAL',
+        buy_price: 100, current_price: 100, market_value: 500, unrealized_pnl: 0, price_source: 'IBKR', ibkr_synced_at: new Date().toISOString() },
+      { ticker: 'BLOCKED', shares: 4, available_to_sell: 0, entry_origin: 'EXTERNAL', management: 'MANUAL',
+        buy_price: 100, price_source: 'UNAVAILABLE', sell_blocked_reason: 'Unidentified broker order' },
     ],
   };
 }
@@ -88,6 +92,33 @@ for (const amount of ['', '0', '-1', 'Infinity', 'NaN', '1e3', '1.001', '1000000
 assert.deepEqual(helpers.validatePurchase(' brk.b ', '123.45', false), {});
 assert.deepEqual(helpers.validatePurchase('SPY', '', true), {});
 assert.ok(helpers.validatePurchase('<BAD>', '10', false).ticker);
+
+const gainHolding = snapshot().holdings[0];
+assert.deepEqual(helpers.holdingPerformance(gainHolding), {
+  buyPrice: 100, price: 110, value: 1320, pnl: 120, percent: 10, color: 'var(--color-up)',
+});
+assert.equal(helpers.holdingPerformance({ ...gainHolding, unrealized_pnl: 119 }).pnl, 119,
+  'Use broker P&L rather than recomputing and changing the reported amount');
+assert.equal(helpers.holdingPerformance(snapshot().holdings[1]).color, 'var(--color-down)');
+assert.equal(helpers.holdingPerformance(snapshot().holdings[2]).color, 'var(--text-muted)');
+for (const invalid of [null, undefined, NaN, Infinity, '120']) {
+  const result = helpers.holdingPerformance({
+    ...gainHolding, buy_price: invalid, current_price: invalid, market_value: invalid, unrealized_pnl: invalid,
+  });
+  assert.deepEqual(result, { buyPrice: null, price: null, value: null, pnl: null, percent: null, color: 'var(--text-muted)' });
+}
+for (const buy_price of [0, -1]) {
+  const result = helpers.holdingPerformance({ ...gainHolding, buy_price });
+  assert.equal(result.buyPrice, null);
+  assert.equal(result.percent, null, 'Missing/invalid basis must not turn into a zero-percent return');
+  assert.equal(result.pnl, 120, 'Broker-reported dollar P&L does not require a calculated percentage');
+}
+for (const shares of [null, 0, -1, Infinity]) {
+  assert.equal(helpers.holdingPerformance({ ...gainHolding, shares }).percent, null);
+}
+assert.deepEqual(helpers.holdingPerformance({ ...gainHolding, price_source: 'UNAVAILABLE' }), {
+  buyPrice: 100, price: null, value: null, pnl: null, percent: null, color: 'var(--text-muted)',
+});
 
 for (const mode of ['CALIBRATING', 'LIVE']) {
   const f = fixture(mode);
@@ -285,18 +316,55 @@ function previewOrder(action, policy = 'MANUAL', changes = {}) {
     'A cash-only failure must not disable independently validated sales');
 }
 
+{
+  const ui = componentView();
+  const table = descendants(ui.render()).find(node => node.type === 'table' && node.props['aria-label'] === 'Account holdings');
+  const headers = descendants(table).filter(node => node.type === 'th').map(text);
+  assert.deepEqual(headers, ['Ticker', 'Shares', 'Buy Price', 'Current Price', 'Market Value', 'Profit/Loss ($)', 'Return (%)']);
+  const rows = descendants(table).filter(node => node.type === 'tr').slice(1);
+  const gain = markup(rows[0]);
+  const loss = markup(rows[1]);
+  const flat = markup(rows[2]);
+  const missing = markup(rows[3]);
+  assert.match(gain, /\$110\.00/);
+  assert.match(gain, /\$1,320\.00/);
+  assert.match(gain, /\+\$120\.00/);
+  assert.match(gain, /\+10\.00%/);
+  assert.match(gain, /var\(--color-up\)/);
+  assert.match(loss, /-\$80\.00/);
+  assert.match(loss, /-10\.00%/);
+  assert.match(loss, /var\(--color-down\)/);
+  assert.match(flat, /\$0\.00/);
+  assert.match(flat, /0\.00%/);
+  assert.doesNotMatch(flat, /\+\$0\.00|var\(--color-down\)/);
+  assert.match(missing, /No broker quote/);
+  assert.doesNotMatch(missing, /\$0\.00|0\.00%|NaN|Invalid Date/);
+  assert.equal(descendants(rows[3]).filter(node => node.type === 'td' && text(node) === '—').length, 3);
+  assert.equal(descendants(rows[0]).find(node => node.type === 'details').props.open, undefined);
+  assert.match(gain, /10 available to sell/);
+  assert.match(missing, /Unidentified broker order/);
+}
+for (const ibkr_synced_at of [undefined, 'invalid', new Date(Date.now() - 91000).toISOString(), new Date(Date.now() + 60000).toISOString()]) {
+  const ui = componentView({ ...snapshot(), holdings: [{ ...gainHolding, ibkr_synced_at }] });
+  assert.match(markup(ui.render()), /IBKR · stale/);
+  assert.doesNotMatch(markup(ui.render()), /Invalid Date/);
+}
+assert.match(markup(componentView({ ...snapshot(), holdings: [] }).render()), /No holdings/);
+
 for (const mode of ['CALIBRATING', 'LIVE']) {
   const ui = componentView(snapshot(mode));
   const rendered = markup(ui.render());
-  assert.match(rendered, mode === 'LIVE' ? /new purchases are automatically managed/ : /new purchases are manually managed/);
-  assert.match(rendered, /Existing holdings keep their purchase-time policy/);
-  assert.match(rendered, /No additional password is required/);
-  assert.doesNotMatch(rendered, /type="password"/);
+  assert.doesNotMatch(rendered, /new purchases are automatically managed|new purchases are manually managed/);
+  assert.doesNotMatch(rendered, /Existing holdings keep their purchase-time policy|No additional password is required/);
+  assert.doesNotMatch(rendered, /Both modes place REAL orders|Access to this protected site|Refresh status|type="password"/);
+  assert.doesNotMatch(rendered, /Broker snapshots, not executable quotes|External\/unidentified orders must be resolved/);
+  assert.doesNotMatch(rendered, /Review requests a fresh quote|Retained purchase reservations/);
   assert.match(rendered, /\$1,234\.56/);
-  assert.ok(rendered.indexOf('Available cash before purchase') < rendered.indexOf('Stock or ETF symbol'),
+  assert.ok(rendered.indexOf('Available cash') < rendered.indexOf('Stock or ETF symbol'),
     'Cash must be visible before entering a ticker, not hidden behind quote preview');
-  assert.match(rendered, /settled, nonborrowed USD cash/);
-  assert.match(rendered, /not buying power/);
+  const cashPanel = descendants(ui.render()).find(node => node.type === 'aside');
+  assert.equal(text(cashPanel), 'Available cash$1,234.56', 'Cash panel has only its label and balance when healthy');
+  assert.doesNotMatch(rendered, /settled, nonborrowed USD cash|not buying power|account ending 1234/);
   await submit(ui);
   assert.equal(ui.commands.length, 0);
   assert.match(markup(ui.render()), /positive dollar amount/);
@@ -420,6 +488,8 @@ try {
     } else {
       assert.match(markup(ui.render()), /Maximum reserved/);
       assert.match(markup(ui.render()), /Management stays fixed for this purchase/);
+      assert.match(markup(ui.render()), /Account ending 1234/);
+      assert.match(markup(ui.render()), policy === 'BOT' ? /I authorize automatic exits/ : /NO automatic exit protection/);
     }
   }
 

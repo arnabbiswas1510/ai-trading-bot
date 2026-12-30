@@ -900,8 +900,8 @@
     "semantic_hash": ""
   },
   "docs/retired_code.md": {
-    "mtime": 1798671125.9197705,
-    "ast_hash": "7cb8b692f59d9c096d3881a696c92d81",
+    "mtime": 1798672313.804074,
+    "ast_hash": "5cd1fcfb8be7ae76ada7b711d7076f52",
     "semantic_hash": ""
   },
   "tests/test_dashboard_pricing.py": {
@@ -2590,13 +2590,13 @@
     "semantic_hash": ""
   },
   "frontend/scripts/test-manual-orders.mjs": {
-    "mtime": 1798671201.9093723,
-    "ast_hash": "52e42db41387462732fdda28b2c378bc",
+    "mtime": 1798672342.440062,
+    "ast_hash": "1b53f5ce9788778f5d1bed36a792c1ff",
     "semantic_hash": ""
   },
   "frontend/src/components/ManualOrders.jsx": {
-    "mtime": 1798671154.4661636,
-    "ast_hash": "a04394869b07dd41ecfb54564709deac",
+    "mtime": 1798672313.8287904,
+    "ast_hash": "623c6654c56209f79d5adbaa16693010",
     "semantic_hash": ""
   },
   "manual_order_worker.py": {
@@ -2630,13 +2630,13 @@
     "semantic_hash": ""
   },
   "docs/manual_trading.md": {
-    "mtime": 1798671317.0199354,
-    "ast_hash": "f9301301b3fb850e5e44072a7135ba15",
+    "mtime": 1798672313.8402796,
+    "ast_hash": "6bf75852d0372e57dee56e343027c406",
     "semantic_hash": ""
   },
   "frontend/src/lib/manualOrders.js": {
-    "mtime": 1798671154.4583318,
-    "ast_hash": "5e0f44f228a51f7c41c1b97c9f401b50",
+    "mtime": 1798672313.8159072,
+    "ast_hash": "f10d380247d6200d337576f6bd241c07",
     "semantic_hash": ""
   },
   "tests/test_manual_orders_access.py": {

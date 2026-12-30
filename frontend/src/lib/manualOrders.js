@@ -1,5 +1,17 @@
 export const activeOrderStates = new Set(['quote_requested', 'preview', 'confirmed', 'submitting', 'working', 'partial', 'unknown']);
 
+export function holdingPerformance(holding) {
+  const buyPrice = Number.isFinite(holding.buy_price) && holding.buy_price > 0 ? holding.buy_price : null;
+  const broker = holding.price_source === 'IBKR';
+  const price = broker && Number.isFinite(holding.current_price) && holding.current_price > 0 ? holding.current_price : null;
+  const value = broker && Number.isFinite(holding.market_value) && holding.market_value >= 0 ? holding.market_value : null;
+  const pnl = broker && Number.isFinite(holding.unrealized_pnl) ? holding.unrealized_pnl : null;
+  const cost = buyPrice !== null && Number.isFinite(holding.shares) && holding.shares > 0 ? buyPrice * holding.shares : null;
+  const percent = pnl !== null && cost > 0 ? pnl / cost * 100 : null;
+  const color = pnl === null || pnl === 0 ? 'var(--text-muted)' : pnl > 0 ? 'var(--color-up)' : 'var(--color-down)';
+  return { buyPrice, price, value, pnl, percent, color };
+}
+
 export function validatePurchase(ticker, allocation, remaining) {
   const errors = {};
   if (!/^[A-Z][A-Z0-9. -]{0,14}$/.test(ticker.trim().toUpperCase())) {

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { activeOrderStates, createManualOrdersSession, orderLabel, purchaseBlocked, validatePurchase } from '../lib/manualOrders';
+import { activeOrderStates, createManualOrdersSession, holdingPerformance, orderLabel, purchaseBlocked, validatePurchase } from '../lib/manualOrders';
 
 const dollars = cents => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const amount = value => value === null ? '—' : dollars(value * 100);
 const field = { display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 };
 const warning = { color: 'var(--danger, #ef4444)' };
 const policyName = value => value === 'BOT' ? 'Bot-managed: automatic exits' :
@@ -37,12 +38,11 @@ export default function ManualOrders() {
     setBusy(true);
     setError('');
     try { await fn(); await session.current.refresh(); }
-    catch (err) { setError(`${err.message} Refresh status before retrying; a lost response does not prove an order failed.`); }
+    catch (err) { setError(`${err.message} Wait for status to update before retrying; a lost response does not prove an order failed.`); }
     finally { inFlight.current = false; setBusy(false); }
   }
 
   const data = view.data;
-  const live = data?.mode.mode === 'LIVE';
   const blocked = purchaseBlocked(data, now);
   const stale = !data?.ready || !data?.agent_seen || now < data.agent_seen || now - data.agent_seen > 90;
   const cash = data?.cash;
@@ -105,7 +105,7 @@ export default function ManualOrders() {
             plan.management_policy === 'BOT' ? ' I authorize automatic exits on this purchase.' :
               ' I accept that this purchase has NO automatic exit protection.'}
         </label>
-        <button className="btn-primary" disabled={busy || stale || expired || acknowledged !== order.id || data.automation_locked}
+        <button className="btn btn-primary" disabled={busy || stale || expired || acknowledged !== order.id || data.automation_locked}
           onClick={() => {
             if (!window.confirm(`Submit a REAL ${order.action} of ${plan.shares} ${order.ticker} shares at limit ${dollars(plan.limit_cents)}?`)) return;
             action(() => session.current.command(`/${order.id}/confirm`, {
@@ -116,7 +116,7 @@ export default function ManualOrders() {
         {expired && <p>Expired. Discard and review a new order.</p>}
       </>}
       {['quote_requested', 'preview', 'confirmed'].includes(order.state) &&
-        <button disabled={busy} onClick={() => action(() => session.current.command(`/${order.id}/discard`, {}))}>Discard if not submitted</button>}
+        <button className="btn btn-secondary" disabled={busy} onClick={() => action(() => session.current.command(`/${order.id}/discard`, {}))}>Discard if not submitted</button>}
       <p>Confirmed fills: {order.filled} shares{order.avg_price ? ` at average $${order.avg_price.toFixed(4)}` : ''}.
         {order.state === 'cancelled' && ' Only the unfilled remainder was cancelled; the filled shares were traded.'}</p>
       {order.protocol === 2 && order.order_id != null && !order.booked && <p role="alert" style={warning}>
@@ -127,84 +127,106 @@ export default function ManualOrders() {
   }
 
   return <main style={{ maxWidth: 1050, margin: '0 auto', padding: '32px 20px' }}>
-    <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-      <div><h1>Manual trading</h1><p>Real account · stock and ETF purchases and sales</p></div>
-      <a href="/">Back to dashboard</a>
+    <header className="header-actions" style={{ gap: 16, flexWrap: 'wrap' }}>
+      <div className="title-area"><h1>Manual trading</h1><p>Real account · stocks and ETFs</p></div>
+      <a className="btn btn-secondary" href="/" style={{ textDecoration: 'none' }}>Back to dashboard</a>
     </header>
     <section className="card" style={{ padding: 24 }}>
-      <p role="note" style={{ ...warning, fontWeight: 600 }}>
-        {data ? live ? 'LIVE warning: new purchases are automatically managed and the bot may sell them.' :
-          'CALIBRATING: new purchases are manually managed. The bot will NOT sell or protect them automatically.' :
-          'Checking purchase management…'}
-        {' '}Both modes place REAL orders. Existing holdings keep their purchase-time policy.
-      </p>
-      <p>Access to this protected site authorizes trading. No additional password is required; each order still needs your confirmation.</p>
       {(error || view.error) && <p role="alert" style={warning}>{error || view.error}</p>}
       {view.checking && <p>Loading account status…</p>}
-      <button disabled={busy} onClick={() => action(() => session.current.refresh())}>Refresh status</button>
-      <div role="tablist" aria-label="Order action" style={{ display: 'flex', gap: 16, margin: '24px 0' }}>
+      <div role="tablist" aria-label="Order action" style={{ display: 'flex', gap: 12, marginBottom: 24 }}>
         {['BUY', 'SELL'].map(value => <button key={value} role="tab" aria-selected={tab === value}
+          className={`btn ${tab === value ? 'btn-primary' : 'btn-secondary'}`}
           disabled={busy} onClick={() => { change(setTab, value); change(setTicker, ''); setAcknowledged(''); setError(''); }}>
           {value === 'BUY' ? 'Buy' : 'Sell'}</button>)}
       </div>
-      {tab === 'BUY' && <aside aria-label="Available cash" style={{ padding: 16, marginBottom: 20, background: 'var(--bg-secondary)' }}>
-        <h2>Available cash before purchase</h2>
-        <strong>{cashFresh ? dollars(cash.available_cents) : 'Unavailable — awaiting a fresh broker snapshot'}</strong>
-        <p>Conservative, settled, nonborrowed USD cash after purchase reservations. Fees and a safety allowance reduce the shares you can buy.
-          This is not buying power or a promise to spend the exact amount.</p>
-        <p>Retained purchase reservations also pause automatic new entries until the executor releases them after settlement.
-          Existing protective exits continue; the automated-entry switch is not changed.</p>
-        {cash && <p>{cash.source} · account ending {cash.account_hint} · as of {new Date(cash.as_of * 1000).toLocaleString()}{!cashFresh && ' (unavailable or stale)'}</p>}
+      {tab === 'BUY' && <aside aria-label="Available cash" style={{ marginBottom: 24 }}>
+        <h2 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Available cash</h2>
+        <strong style={{ fontSize: cashFresh ? '1.8rem' : '1rem', fontFamily: 'var(--font-display)' }}>
+          {cashFresh ? dollars(cash.available_cents) : 'Unavailable — awaiting a fresh broker snapshot'}
+        </strong>
         {cash?.error && <p role="alert">{cash.error}</p>}
       </aside>}
       <form noValidate onSubmit={preview}>
         {tab === 'BUY' ? <>
-          <label style={field}>Symbol<input value={ticker} maxLength={15} disabled={busy || Boolean(blocked)}
+          <label style={field}>Symbol<input className="form-control" value={ticker} maxLength={15} disabled={busy || Boolean(blocked)}
             placeholder="Stock or ETF symbol" onChange={event => change(setTicker, event.target.value.toUpperCase())} /></label>
-          <label style={field}>Amount (USD)<input inputMode="decimal" value={allocation} disabled={remaining || busy || Boolean(blocked)}
+          <label style={field}>Amount (USD)<input className="form-control" inputMode="decimal" value={allocation} disabled={remaining || busy || Boolean(blocked)}
             placeholder="Maximum dollars including fee allowance" onChange={event => change(setAllocation, event.target.value)} /></label>
           <label style={{ display: 'block', marginBottom: 16 }}><input type="checkbox" checked={remaining} disabled={busy || Boolean(blocked)}
             onChange={event => change(setRemaining, event.target.checked)} />Use remaining available cash</label>
         </> : <>
-          <label style={field}>Account holding<select value={ticker} disabled={busy || Boolean(blocked)}
+          <label style={field}>Account holding<select className="form-control" value={ticker} disabled={busy || Boolean(blocked)}
             onChange={event => { change(setTicker, event.target.value); setQuantity(''); }}>
             <option value="">Choose a holding</option>
             {data?.holdings.map(p => <option key={p.ticker} value={p.ticker}>{p.ticker} — {p.shares} held, {p.available_to_sell} available</option>)}
           </select></label>
           {selected && <p>{selected.entry_origin} · {policyName(selected.management)}. {selected.sell_blocked_reason}</p>}
-          <label style={field}>Whole shares to sell<input inputMode="numeric" value={quantity}
+          <label style={field}>Whole shares to sell<input className="form-control" inputMode="numeric" value={quantity}
             disabled={busy || Boolean(blocked)} onChange={event => change(setQuantity, event.target.value)} /></label>
-          <button type="button" disabled={busy || Boolean(blocked) || !selected?.available_to_sell}
+          <button className="btn btn-secondary" type="button" disabled={busy || Boolean(blocked) || !selected?.available_to_sell}
             onClick={() => change(setQuantity, String(selected.available_to_sell))}>Sell all available shares</button>
         </>}
-        <button className="btn-primary" disabled={busy || Boolean(blocked) || (tab === 'BUY' && !cashFresh)}>Review {tab === 'BUY' ? 'purchase' : 'sale'}</button>
-        <p>{blocked || 'Review requests a fresh quote. Only the next explicit confirmation can submit a real order.'}</p>
+        <button className="btn btn-primary" disabled={busy || Boolean(blocked) || (tab === 'BUY' && !cashFresh)}>Review {tab === 'BUY' ? 'purchase' : 'sale'}</button>
+        {blocked && <p role="alert" style={warning}>{blocked}</p>}
       </form>
       {visible.map(orderCard)}
       <details style={{ marginTop: 24 }}><summary>Purchase management default</summary>
+        <p>{data?.mode.mode || 'Unavailable'} · {data ? policyName(data.mode.mode === 'LIVE' ? 'BOT' : 'MANUAL') : 'Waiting for status'}</p>
         <p>Changes affect NEW purchases only. They do not cancel protection, transfer existing holdings,
           change automated buying permission, or change the research calibration engine.</p>
-        {['LIVE', 'CALIBRATING'].map(mode => <button key={mode} disabled={busy || Boolean(blocked) || data?.mode.mode === mode}
+        {['LIVE', 'CALIBRATING'].map(mode => <button className="btn btn-secondary" key={mode} disabled={busy || Boolean(blocked) || data?.mode.mode === mode}
           onClick={() => action(() => session.current.command('/mode/preview', { request_id: crypto.randomUUID(), target: mode }))}>
           Review {mode} for new purchases</button>)}
         {data?.transitions.filter(t => t.state === 'preview').map(t => <p key={t.id}>
           New purchases: {t.target}. Existing holdings stay unchanged.{' '}
-          <button disabled={busy || stale || now > t.expires || Boolean(blocked)} onClick={() => {
+          <button className="btn btn-secondary" disabled={busy || stale || now > t.expires || Boolean(blocked)} onClick={() => {
             if (window.confirm(`Use ${t.target} for new purchases ONLY? Existing holdings and their protection will not change.`)) {
               action(() => session.current.command(`/mode/${t.id}/confirm`, { acknowledgement: `NEW PURCHASES ${t.target}` }));
             }
           }}>Confirm purchase default</button>
         </p>)}
       </details>
-      <h2 style={{ marginTop: 32 }}>All account holdings</h2>
-      <p>Broker snapshots, not executable quotes. Bot-origin and externally acquired holdings may also be sold here.
-        External/unidentified orders must be resolved in IBKR first; they are never cancelled by this site.</p>
-      <div style={{ overflowX: 'auto' }}><table>
-        <thead><tr><th>Symbol</th><th>Held / available</th><th>Entry origin</th><th>Fixed management</th><th>Value / source</th></tr></thead>
-        <tbody>{data?.holdings.map(p => <tr key={p.ticker}>
-          <td>{p.ticker}</td><td>{p.shares} / {p.available_to_sell}</td><td>{p.entry_origin}</td><td>{policyName(p.management)}</td>
-          <td>{p.market_value == null ? 'Unavailable' : dollars(p.market_value * 100)} · {p.price_source}<br />{new Date(p.ibkr_synced_at).toLocaleString()}</td>
-        </tr>)}</tbody>
+      <h2 style={{ marginTop: 32 }}>Holdings</h2>
+      <div className="table-container"><table aria-label="Account holdings">
+        <thead><tr><th>Ticker</th><th>Shares</th><th>Buy Price</th><th>Current Price</th><th>Market Value</th><th>Profit/Loss ($)</th><th>Return (%)</th></tr></thead>
+        <tbody>{data?.holdings.map(p => {
+          const performance = holdingPerformance(p);
+          const syncedAt = Date.parse(p.ibkr_synced_at);
+          const markStale = stale || !Number.isFinite(syncedAt) || now * 1000 < syncedAt || now * 1000 - syncedAt > 90000;
+          const source = performance.price === null ? 'No broker quote' : `IBKR${markStale ? ' · stale' : ''}`;
+          return <tr key={p.ticker}>
+            <td>
+              <details>
+                <summary style={{ cursor: 'pointer', fontWeight: 700, fontFamily: 'var(--font-display)', color: performance.color }}>{p.ticker}</summary>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 8 }}>
+                  <p>{policyName(p.management)}</p>
+                  <p>Entry origin: {p.entry_origin || 'Unknown'}</p>
+                  <p>{p.available_to_sell} available to sell</p>
+                  {p.sell_blocked_reason && <p style={warning}>{p.sell_blocked_reason}</p>}
+                </div>
+              </details>
+            </td>
+            <td>{p.shares}</td>
+            <td>{amount(performance.buyPrice)}</td>
+            <td style={{ color: performance.color }}>
+              {amount(performance.price)}
+              <div style={{ fontSize: '0.68rem', color: markStale ? 'var(--color-warn)' : 'var(--text-muted)' }}
+                title={Number.isFinite(syncedAt) ? `Broker snapshot: ${new Date(syncedAt).toLocaleString()}` : 'Broker timestamp unavailable'}>
+                {source}
+              </div>
+            </td>
+            <td style={{ fontWeight: 600 }}>{amount(performance.value)}</td>
+            <td style={{ fontWeight: 600, color: performance.color }} title="Unrealized gain or loss since purchase">
+              {performance.pnl > 0 ? '+' : ''}{amount(performance.pnl)}
+            </td>
+            <td style={{ fontWeight: 600, color: performance.color }} title="Unrealized gain or loss divided by purchase cost">
+              {performance.percent === null ? '—' : `${performance.percent > 0 ? '+' : ''}${performance.percent.toFixed(2)}%`}
+            </td>
+          </tr>;
+        })}
+          {data && data.holdings.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No holdings</td></tr>}
+        </tbody>
       </table></div>
       <details style={{ marginTop: 24 }}><summary>Order history and execution details</summary>
         <p>Whole shares, regular market hours, immediate-or-cancel limit orders. Partial or zero fills are possible.
