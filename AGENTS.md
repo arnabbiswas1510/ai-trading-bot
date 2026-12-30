@@ -176,7 +176,10 @@ The application uses a decoupled cloud screening and local execution environment
    * Weekend fundamental scans and daily technical breakout scans run on GitHub Actions.
    * Scans write results directly to a Supabase cloud database (`watchlist` and `daily_triggers` tables).
 2. **Local Self-Hosted Execution (DietPi Docker at `192.168.10.2`)**:
-   * **Host Server**: Production DietPi host at `192.168.10.2`. **Connect on
+   * **Host Server**: Production DietPi host at `192.168.10.2`. The home gateway
+     was replaced on 2026-10-12; this address replaces `192.168.1.2`. Use the new
+     address for all production LAN access, including older instructions that
+     still show the previous address. **Connect on
      port 22** (`ssh -p 22 … pom@192.168.10.2`) — the host's `sshd` listens on
      22 and that is the port for all LAN/local access. The router additionally
      forwards a separate *external* port to internal 22 so GitHub Actions
@@ -190,6 +193,84 @@ The application uses a decoupled cloud screening and local execution environment
 3. **Database Sync Split**:
    * **Supabase (Cloud)**: Stores active watchlists, daily breakout triggers, open portfolio positions (`portfolio_positions`), and trade history (`trade_history`).
    * **SQLite (Local `trading_bot.db`)**: User settings only (initial balance, stop-loss %, FMP API keys) — avoids polluting the cloud DB.
+
+---
+
+## Production Access From Outside the LAN
+
+Use Cloudflare-protected native SSH when this workstation cannot reach
+`192.168.10.2` directly. The destination is `pom@ssh.abiswas.us`; a successful
+connection reports hostname `tiny` and user `pom`.
+
+- The production host runs `cloudflared` as a systemd service, independently of
+  Docker. The published route forwards `ssh.abiswas.us` to
+  `ssh://192.168.10.2:22`. This route does not use Nginx Proxy Manager or the
+  router's external SSH port.
+- This Mac has the client at `~/.local/bin/cloudflared` and a dedicated,
+  passphrase-protected key at `~/.ssh/id_ed25519_trading_admin`. Its public key
+  is already authorized for `pom`. Do not regenerate or overwrite this key.
+  Other workstations need their own authorized access; the hostname alone
+  does not grant access.
+- Cloudflare Access authentication and unlocking the SSH key are separate
+  prerequisites. The Access policy session and the agent unlock below each
+  last up to 12 hours; neither guarantees the other is still valid.
+
+If authentication has expired, the operator runs these locally, completing
+the browser login and entering the private-key passphrase only at its prompt:
+
+```bash
+"$HOME/.local/bin/cloudflared" access login https://ssh.abiswas.us
+ssh-add -t 12h "$HOME/.ssh/id_ed25519_trading_admin"
+```
+
+Never request, print, paste into chat, or commit an Access token, password,
+private key, or passphrase. The login command can display a token: keep its
+output local. Do not copy credential caches into the repository.
+
+Use this noninteractive, read-only connection check from an assistant session
+that shares the operator's SSH agent:
+
+```bash
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+  -i "$HOME/.ssh/id_ed25519_trading_admin" \
+  -o ConnectTimeout=20 \
+  -o "ProxyCommand=$HOME/.local/bin/cloudflared access ssh --hostname %h" \
+  pom@ssh.abiswas.us 'hostname; whoami'
+```
+
+The host key for this hostname is already trusted on this Mac. On a new
+workstation, verify its fingerprint through a trusted channel before accepting
+it. Never disable host-key checking or remove a changed key just to connect.
+If public-key authentication fails, check the shared agent and ask the operator
+to unlock the existing key; do not fall back to collecting their password.
+No SSH alias in `~/.ssh/config` is assumed.
+
+SFTP uses the same SSH route and key; no FTP server or additional port is needed:
+
+```bash
+printf 'pwd\nquit\n' | sftp -b - \
+  -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+  -i "$HOME/.ssh/id_ed25519_trading_admin" \
+  -o ConnectTimeout=20 \
+  -o "ProxyCommand=$HOME/.local/bin/cloudflared access ssh --hostname %h" \
+  pom@ssh.abiswas.us
+```
+
+Start production investigations read-only: `docker ps`, bounded `docker logs
+--tail`, selected non-secret `docker inspect` fields, and SELECT-only database
+queries. Relevant containers include `can-slim-trading-bot`, `execution-agent`,
+`intraday-observer`, `shadow-worker`, `calibration-worker`, `research-reporting`,
+`research-api`, `research-db`, and `ib-gateway`; discover current names rather
+than assuming every container is present. `pom` can access Docker, which is
+powerful production access, not a read-only permission. Do not assume sudo
+access. Do not dump container environments, restart services, reset calibration
+evidence, change database rows, or enable live entries without explicit scope
+and authorization. A healthy heartbeat alone does not prove calibration is
+advancing.
+
+Direct LAN SSH on port 22 remains valid when on the home network. Public web
+access is `https://trading.abiswas.us`; dashboard reachability alone does not
+prove SSH, brokerage, source-database, or calibration health.
 
 ---
 
