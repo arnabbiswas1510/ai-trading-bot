@@ -6,6 +6,41 @@ mount the dashboard, poll its portfolio APIs, or display its automated-entry
 control. The web container never connects to IBKR; the execution agent handles
 all broker operations.
 
+## IBKR connection
+
+The **Connect IBKR / Disconnect IBKR** control releases the Gateway's trading
+login so the operator can use a personal IBKR session. It is not the dashboard's
+new-buy permission switch. Both changes require explicit confirmation.
+
+Disconnect waits for a safe executor boundary, then stops the executor,
+independent observer and Gateway. During that period the page says Disconnecting;
+only verified stopped services produce Disconnected. Bot monitoring and automatic
+exits, manual-site orders and fresh broker observations are unavailable while
+disconnected. Existing broker-held orders are **not cancelled** and may still
+fill. IBKR can take time to release the remote login after the local stop.
+
+Finish or discard a pending manual request and resolve incomplete accounting or
+protection recovery before disconnecting. A busy protected operation may reject
+the command; that is not a successful disconnect. Controller errors and stale
+observations remain visible, with a retry action where appropriate.
+
+Log out of the personal IBKR trading session before selecting Connect. The page
+waits for fresh broker connection and executor readiness, not merely running
+containers; login approval may be required. Saved entry permission, purchase
+management and existing holding policies are preserved. Already-enabled automatic
+trading may resume after startup reconciliation.
+
+Disconnect lasts until **Connect** or the **scheduled 6:00 a.m. New York restart**,
+which automatically requests reconnection without changing saved entry permission.
+The compact page shows status, a toggle and `Reconnects at 6 a.m. ET` while OFF;
+safety details are in the confirmation dialog, not a permanent banner.
+Ordinary deployments and host reboots preserve OFF. The dashboard stays available, including labelled last-known
+holdings. Site access authorizes this control just as it authorizes manual
+orders; restrict the HTTPS/Cloudflare perimeter and direct backend access.
+The web has no Docker socket: a separate network-isolated controller applies
+the fixed lifecycle actions. See
+`decisions/2026-12-30_manual-ibkr-connection-control.md` for why.
+
 ## Access and meaning of the purchase mode
 
 The existing HTTPS/Cloudflare access protection is the authorization boundary.
@@ -286,14 +321,16 @@ Supply the existing private Bitwarden key in the host `.env` as
 settings. Deployment does not automatically render `.env` from Bitwarden.
 After the patched Compose file reaches the host, normal deployment recreates
 the executor when this environment mapping changes. If only the host credential
-is updated afterward, run from `/home/pom/docker/ai-trading-bot`:
+is updated afterward, use the intent-aware deployment helper from
+`/home/pom/docker/ai-trading-bot`:
 
 ```bash
-docker compose up -d --no-deps --pull never --force-recreate execution-agent
+TRADING_RUNTIME_MODE=observe sh scripts/deploy_runtime.sh
 ```
 
-This leaves the gateway session and shared control volume intact; `docker restart`
-alone does not load changed environment values. Do not enable automated entries
+This preserves gateway connection intent and the shared control volume; a
+disconnected executor is staged stopped rather than silently resumed.
+`docker restart` alone does not load changed environment values. Do not enable automated entries
 or reset ownership to repair credentials. Confirm the manual status becomes
 ready and cash has a fresh broker timestamp; another explicit broker error must
 be resolved rather than substituting an estimated balance.

@@ -604,7 +604,9 @@ def main_loop():
     import trading_control
     heartbeat_stop = trading_control.start_agent_heartbeat(ib)
     from manual_order_worker import ManualOrderWorker
+    import gateway_control
     manual_worker = ManualOrderWorker(ib, get_supabase_client)
+    gateway_control.register_agent()
     # Retry loop — keeps the container alive while IB Gateway is initialising or
     # re-authenticating after the daily reset.
     # Autoheal monitors the gateway health check and restarts the container automatically
@@ -618,6 +620,7 @@ def main_loop():
     _down_since = time.time()      # when the current outage started (for alert duration)
     while True:
         try:
+            gateway_control.park_if_requested(ib)
             ib.connect(IB_GATEWAY_HOST, IB_GATEWAY_PORT, clientId=1)
             heartbeat_stop.report(force=True)
             print("✅ Connected to IBKR Gateway successfully!")
@@ -720,7 +723,7 @@ def main_loop():
                       f"autoheal watching, no alert for {AUTOHEAL_ALERT_AFTER - _connect_silent_attempts} more attempts.")
             print(f"❌ Cannot connect to IB Gateway: {e}")
             print(f"   Retrying in {delay}s... (attempt {_attempt})")
-            heartbeat_stop.sleep(delay, use_ib=False)
+            gateway_control.connection_backoff(ib, heartbeat_stop, delay)
 
     intraday_capture.start(ib, sys.modules[__name__])
     def idle(seconds):
@@ -728,11 +731,13 @@ def main_loop():
         # This is the only polling boundary: scheduled protection always runs first.
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
+            gateway_control.park_if_requested(ib)
             manual_worker.tick()
             ib.sleep(min(20, max(0, deadline - time.monotonic())))
 
     while True:
         try:
+            gateway_control.park_if_requested(ib)
             heartbeat_stop.report()
             manual_worker.tick()
             tz = ZoneInfo("America/New_York")
@@ -822,15 +827,16 @@ def main_loop():
             else:
                 print(f"Error: IBKR connection/timeout in main loop: {loop_err} -- autoheal watching, no alert.")
             flush_logs_quietly()    # a disconnect loop is exactly what needs reading remotely
-            heartbeat_stop.sleep(60, use_ib=False)
+            gateway_control.connection_backoff(ib, heartbeat_stop, 60)
         except Exception as loop_err:
             print(f"❌ Error in main execution loop: {loop_err}")
             notifier.notify_exception("main_loop() — execution_agent.py", loop_err)
             flush_logs_quietly()    # ship the traceback before the retry sleep
-            heartbeat_stop.sleep(60, use_ib=False)
+            gateway_control.connection_backoff(ib, heartbeat_stop, 60)
             
         # Reconnection failsafe
         if not ib.isConnected():
+            gateway_control.park_if_requested(ib)
             print("Reconnecting to IB Gateway...")
             if _connect_silent_attempts == 0:
                 _down_since = time.time()   # mark the start of this outage
@@ -857,7 +863,7 @@ def main_loop():
                         error=e,
                     )
                     _connect_silent_attempts = 0   # reset so we dont spam after each threshold
-                heartbeat_stop.sleep(60, use_ib=False)
+                gateway_control.connection_backoff(ib, heartbeat_stop, 60)
 
 def main():
     parser = argparse.ArgumentParser(description="CANSLIM Local execution agent CLI.")

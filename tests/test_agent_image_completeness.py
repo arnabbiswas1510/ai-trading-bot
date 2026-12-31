@@ -91,6 +91,38 @@ class TestAgentImageCompleteness:
         """
         assert "flex_query_sync" in _copied_modules()
 
+    def test_gateway_controller_import_closure_is_packaged(self):
+        assert "gateway_supervisor" in _copied_modules()
+        assert "gateway_control" in _copied_modules()
+        assert not _import_closure("gateway_supervisor") - _copied_modules()
+        image = Path(ROOT, "Dockerfile.agent").read_text()
+        assert 'LABEL io.ai-trading-bot.gateway-control="1"' in image
+        assert 'RUN python -c "import gateway_control, gateway_supervisor"' in image
+
+    def test_gateway_controller_and_host_helpers_need_no_packages_or_network(self, tmp_path):
+        for module in ("gateway_control", "gateway_supervisor", "manual_orders", "trading_control"):
+            shutil.copyfile(Path(ROOT, module + ".py"), tmp_path / (module + ".py"))
+        script = """
+import os
+from pathlib import Path
+import sys
+def offline(event, args):
+    if event == 'socket.connect':
+        raise AssertionError('Controller import/helper must not contact any service')
+sys.addaudithook(offline)
+sys.path.insert(0, sys.argv[1])
+os.environ['TRADING_CONTROL_PATH'] = str(Path(sys.argv[1]) / 'control.sqlite3')
+import gateway_control, gateway_supervisor
+sys.argv = ['gateway_control.py', 'desired']
+gateway_control.main()
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", script, str(tmp_path)],
+            cwd=tmp_path, text=True, capture_output=True, timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "connected"
+
     def test_closure_finds_the_extracted_modules(self):
         """Guards the guard: if the closure walker silently returned very little,
         the assertions above would pass while checking nothing."""

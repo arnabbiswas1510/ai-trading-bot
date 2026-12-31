@@ -30,7 +30,9 @@ jobs:
           # tooling and the scrubbed template, but DO NOT run the resolver here:
           # rendering .env is a manual, operator-validated step (see the SSH
           # script's closing note and decisions/2026-09-27_bitwarden-secret-resolution.md).
-          source: "docker-compose.yml,scripts/deploy_runtime.sh,scripts/restart_6am.sh,scripts/render_env.sh,scripts/render_env.py,scripts/validate_calibration_deployment.py,approved_strategy.env,approved_strategy.json,.env.template"
+          # Versioned, standard-library-only control helpers bootstrap maintenance
+          # using an isolated Python entrypoint even before the new image is pulled.
+          source: "docker-compose.yml,scripts/deploy_runtime.sh,scripts/restart_6am.sh,gateway_control.py,manual_orders.py,trading_control.py,scripts/render_env.sh,scripts/render_env.py,scripts/validate_calibration_deployment.py,approved_strategy.env,approved_strategy.json,.env.template"
           target: "/home/pom/docker/ai-trading-bot"
 
       - name: Deploy new images to server via SSH

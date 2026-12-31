@@ -15,6 +15,13 @@ legacy CLI buys and discretionary replacement rotations. The separately
 confirmed standalone `/manual` site works with either permission state and requires
 its own explicit quote confirmation. Pending manual requests and unreleased
 purchase cash reservations fence automated entries without toggling permission.
+
+The separate manual-page **Disconnect IBKR** control blocks new manual and
+automatic orders and releases the Gateway login after a safe executor boundary.
+It preserves the saved entry permission; reconnect can resume an already-enabled
+strategy after reconciliation. See
+`decisions/2026-12-30_manual-ibkr-connection-control.md` for why.
+
 The entry switch does not stop bot-owned protective exits; purchases made under
 CALIBRATING keep their separate manual management authority after mode changes.
 The permission is checked before evaluation and again

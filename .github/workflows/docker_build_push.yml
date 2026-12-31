@@ -55,7 +55,8 @@ jobs:
         env:
           OWNER: ${{ github.repository_owner }}
 
-      - name: Build and push Execution Agent
+      # The isolated gateway-controller reuses this image, with its own command.
+      - name: Build and push Execution Agent and Gateway Controller
         uses: docker/build-push-action@v6
         with:
           context: .

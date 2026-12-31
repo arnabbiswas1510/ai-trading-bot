@@ -47,6 +47,7 @@ function snapshot(mode = 'CALIBRATING') {
   return {
     protocol: 2, orders: [], transitions: [], mode: { mode, revision: 0 },
     ready: true, agent_seen: Date.now() / 1000, agent_detail: 'Offline executor',
+    gateway: { desired_connected: true, revision: 0, phase: 'CONNECTED', write_available: true, detail: 'Connected' },
     automated_entries_enabled: false, automation_locked: false,
     cash: { available_cents: 123456, as_of: Date.now() / 1000, source: 'IBKR settled cash', account_hint: '1234', error: '' },
     holdings: [
@@ -160,6 +161,18 @@ for (const mode of ['CALIBRATING', 'LIVE']) {
   assert.match(helpers.purchaseBlocked({ ...f.data, agent_seen: Date.now() / 1000 + 60 }), /stale/);
 }
 assert.match(helpers.purchaseBlocked(null), /Waiting/);
+assert.match(helpers.purchaseBlocked({ ...snapshot(), gateway: { desired_connected: false } }), /disconnected/);
+assert.equal(helpers.gatewayToggle(snapshot()).blocked, false);
+assert.equal(helpers.gatewayToggle(snapshot()).label, 'Disconnect IBKR');
+assert.equal(helpers.gatewayToggle(null).blocked, true);
+for (const phase of ['DISCONNECTING', 'UNAVAILABLE']) {
+  assert.equal(helpers.gatewayToggle({ ...snapshot(), gateway: { ...snapshot().gateway, phase } }).blocked, true);
+}
+assert.equal(helpers.gatewayToggle({ ...snapshot(), gateway: { ...snapshot().gateway, phase: 'CONNECTING' } }).blocked, false,
+  'A pending/failed login must remain cancellable by Disconnect');
+assert.equal(helpers.gatewayToggle({ ...snapshot(), orders: [{ state: 'unknown' }] }).blocked, true);
+assert.equal(helpers.gatewayToggle({ ...snapshot(), automation_locked: true }).blocked, true);
+assert.equal(helpers.gatewayToggle({ ...snapshot(), gateway: { ...snapshot().gateway, write_available: false } }).blocked, true);
 
 const session = fixture();
 await session.client.refresh();
@@ -464,6 +477,60 @@ const prompts = [];
 let accept = false;
 globalThis.window = { confirm: prompt => { prompts.push(prompt); return accept; } };
 try {
+  {
+    const ui = componentView();
+    accept = false;
+    await click(ui, 'Disconnect IBKR');
+    assert.equal(ui.commands.length, 0);
+    accept = true;
+    await click(ui, 'Disconnect IBKR');
+    assert.equal(ui.commands.length, 1);
+    assert.equal(ui.commands[0][0], '/gateway');
+    assert.deepEqual({ ...ui.commands[0][1], request_id: '<uuid>' }, {
+      connected: false, revision: 0, request_id: '<uuid>',
+      acknowledgement: 'DISCONNECT IBKR AND PAUSE MONITORING',
+    });
+    assert.match(prompts.at(-1), /monitoring, automatic exits and manual-page orders will pause/);
+    assert.match(prompts.at(-1), /NOT be cancelled/);
+    assert.match(prompts.at(-1), /reconnect automatically at the scheduled 6:00 a.m. New York restart/);
+  }
+  {
+    const data = snapshot();
+    data.gateway.warning = 'A broker service lacks its automatic-update exclusion.';
+    assert.match(markup(componentView(data).render()), /automatic-update exclusion/);
+  }
+  {
+    const data = snapshot();
+    data.ready = false;
+    data.gateway = { desired_connected: false, revision: 1, phase: 'DISCONNECTED', write_available: true, detail: 'Gateway stopped' };
+    const ui = componentView(data);
+    assert.ok(button(ui, 'Review purchase').props.disabled);
+    assert.match(markup(ui.render()), /Reconnects at 6 a.m. ET/);
+    assert.doesNotMatch(markup(ui.render()), /Gateway stopped/);
+    await click(ui, 'Connect IBKR');
+    assert.equal(ui.commands[0][1].connected, true);
+    assert.equal(ui.commands[0][1].acknowledgement, 'CONNECT IBKR');
+    assert.match(prompts.at(-1), /Log out of your personal IBKR trading session/);
+    assert.match(prompts.at(-1), /already-enabled automated trading/);
+  }
+  {
+    let attempts = 0;
+    const ui = componentView(snapshot(), { command: async () => {
+      if (attempts++ === 0) throw new Error('Gateway response lost');
+    } });
+    await click(ui, 'Disconnect IBKR');
+    await click(ui, 'Disconnect IBKR');
+    assert.equal(ui.commands[0][1].request_id, ui.commands[1][1].request_id,
+      'A lost gateway response retries the same durable intent, not a toggle reversal');
+  }
+  {
+    const data = snapshot();
+    data.gateway = { desired_connected: false, revision: 2, phase: 'ERROR', write_available: true, detail: 'Stop failed' };
+    const ui = componentView(data);
+    await click(ui, 'Retry disconnect');
+    assert.equal(ui.commands[0][1].connected, false);
+    assert.equal(ui.commands[0][1].revision, 2);
+  }
   for (const [action, policy, consent] of [
     ['BUY', 'MANUAL', 'BUY WITHOUT AUTOMATIC EXITS'],
     ['BUY', 'BOT', 'BUY WITH AUTOMATIC EXITS'],

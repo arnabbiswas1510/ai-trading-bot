@@ -1,10 +1,12 @@
 """Offline deployment contract; Docker is a recording executable, never a daemon."""
 import json
 import hashlib
+import fcntl
 import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import uuid
@@ -25,41 +27,93 @@ def deployment():
     docker = work / "docker"
     docker.write_text(
         f"#!{sys.executable}\n"
-        "import json, os, sys\n"
+        "import fcntl, json, os, sqlite3, subprocess, sys\n"
+        "from pathlib import Path\n"
         "args = sys.argv[1:]\n"
+        "with open('.gateway-lifecycle.lock', 'a') as lock:\n"
+        "    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+        "    except BlockingIOError: pass\n"
+        "    else: raise AssertionError('Lifecycle lost its host lock between commands')\n"
         "with open(os.environ['DOCKER_LOG'], 'a') as out:\n"
         "    out.write(json.dumps(args) + '\\n')\n"
         "if os.environ.get('FAIL_DOCKER_ACTION') in args:\n"
         "    sys.exit(42)\n"
-        "if args[:2] == ['container', 'ls'] and os.environ['EXISTING_AGENT'] != 'missing':\n"
-        "    print('container-id')\n"
+        "if args == ['compose', 'stop', 'execution-agent', 'intraday-observer', 'ib-gateway']:\n"
+        "    with Path(os.environ['TEST_CONTROL_PATH']).with_suffix('.operations.lock').open('a') as lock:\n"
+        "        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+        "        except BlockingIOError: pass\n"
+        "        else: raise AssertionError('Executor stop was not fenced against process registration')\n"
+        "if args[:2] == ['container', 'ls']:\n"
+        "    name = args[args.index('--filter') + 1].split('/')[1].removesuffix('$')\n"
+        "    state = os.environ['EXISTING_GATEWAY'] if name == 'ib-gateway' else os.environ['EXISTING_AGENT']\n"
+        "    if state != 'missing': print('container-id')\n"
         "if args[:2] == ['compose', 'config']:\n"
         "    assert os.environ.get('COMPOSE_PROFILES') == 'local-research'\n"
         "    print(os.environ.get('TEST_COMPOSE_CONFIG', '{}'))\n"
         "if args[:3] == ['compose', 'exec', '-T']:\n"
         "    print(os.environ.get('TEST_IMPORT_PROOF', '{}'))\n"
         "if args[:2] == ['image', 'inspect']:\n"
-        "    print(os.environ['IMAGE_GATE'])\n"
+        "    print(os.environ['IMAGE_GATEWAY'] if 'gateway-control' in args[-1] else os.environ['IMAGE_GATE'])\n"
+        "elif args[:1] == ['inspect'] and args[-1] == '{{json .}}':\n"
+        "    state = os.environ['EXISTING_GATEWAY'] if args[1] == 'ib-gateway' else os.environ['EXISTING_AGENT']\n"
+        "    print(json.dumps({'Config': {'Labels': {'com.docker.compose.project': os.environ['CONTAINER_PROJECT'],\n"
+        "        'com.docker.compose.service': args[1]}}, 'State': {'Running': state not in ('missing', 'stopped')}}))\n"
         "elif args[:2] == ['inspect', 'execution-agent'] and 'live-entry-gate' in args[-1]:\n"
         "    print('1' if os.environ['EXISTING_AGENT'] == 'guarded' else '<no value>')\n"
+        "if args[0] == 'run':\n"
+        "    if args[-1] == 'stop-fence' and os.environ.get('STALE_AT_STOP_FENCE') == '1':\n"
+        "        with sqlite3.connect(os.environ['TEST_CONTROL_PATH']) as conn:\n"
+        "            conn.execute(\"UPDATE gateway_control SET agent_instance='replacement-agent'\")\n"
+        "    env = {**os.environ, 'TRADING_CONTROL_PATH': os.environ['TEST_CONTROL_PATH']}\n"
+        "    image = 'ghcr.io/arnabbiswas1510/ai-trading-bot-execution-agent:latest'\n"
+        "    command = [os.getcwd() + value[len('/control-tools'):] if value.startswith('/control-tools') else value\n"
+        "        for value in args[args.index(image) + 1:]]\n"
+        "    result = subprocess.run([sys.executable, *command], env=env)\n"
+        "    sys.exit(result.returncode)\n"
     )
     docker.chmod(0o755)
     # Neither this file nor arbitrary shell embedded in it may be executed.
     (work / ".env").write_text("touch secret-env-was-executed\nTRADING_RUNTIME_MODE=live\n")
 
-    (work / "sleep").write_text("#!/bin/sh\nexit 0\n")
+    (work / "sleep").write_text(
+        f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n"
+        "clock=Path('.clock'); now=int(clock.read_text()) if clock.exists() else 0\n"
+        "clock.write_text(str(now+int(sys.argv[1])))\n")
     (work / "sleep").chmod(0o755)
+    (work / "date").write_text(
+        f"#!{sys.executable}\nfrom pathlib import Path\n"
+        "clock=Path('.clock'); print(clock.read_text() if clock.exists() else '0')\n")
+    (work / "date").chmod(0o755)
     (work / "scripts").mkdir()
     shutil.copy(HELPER, work / "scripts/deploy_runtime.sh")
+    for module in ("gateway_control.py", "manual_orders.py", "trading_control.py"):
+        shutil.copy(ROOT / module, work / module)
 
     def run(mode=None, fail=None, args=(), existing="guarded", image_gate="1", morning=False,
-            research=None, receipt=False, local_config=None, dotenv_backend=None):
+            research=None, receipt=False, local_config=None, dotenv_backend=None,
+            desired=True, gateway="running", image_gateway="1", project="ai-trading-bot",
+            locked=False, quiesced=True, stale_ack=False, stale_at_stop=False):
         env = os.environ.copy()
         env.pop("TRADING_RUNTIME_MODE", None)
         env.pop("FAIL_DOCKER_ACTION", None)
         env.pop("RESEARCH_STORAGE_BACKEND", None)
         env.update(PATH=f"{work}{os.pathsep}{env['PATH']}", DOCKER_LOG=str(log),
-                   EXISTING_AGENT=existing, IMAGE_GATE=image_gate, PROJECT_DIR=str(work))
+                   EXISTING_AGENT=existing, IMAGE_GATE=image_gate, PROJECT_DIR=str(work),
+                   EXISTING_GATEWAY=gateway, IMAGE_GATEWAY=image_gateway,
+                   CONTAINER_PROJECT=project, TEST_CONTROL_PATH=str(work / "control.sqlite3"),
+                   STALE_AT_STOP_FENCE="1" if stale_at_stop else "0")
+        if desired is not None:
+            subprocess.run([sys.executable, "gateway_control.py", "desired"], cwd=work,
+                           env={**env, "TRADING_CONTROL_PATH": env["TEST_CONTROL_PATH"]},
+                           check=True, capture_output=True)
+            with sqlite3.connect(env["TEST_CONTROL_PATH"]) as conn:
+                conn.execute("UPDATE gateway_control SET desired_connected=?,revision=1,observed_revision=1",
+                             (int(desired),))
+                if desired is False and quiesced:
+                    conn.execute("UPDATE gateway_control SET agent_quiesced_revision=revision,"
+                                 "agent_instance='current-agent',agent_quiesced_instance=?",
+                                 ("old-agent" if stale_ack else "current-agent",))
+                conn.execute("UPDATE entry_control SET live_entries_enabled=1,revision=7")
         if mode is not None:
             env["TRADING_RUNTIME_MODE"] = mode
         if fail:
@@ -74,18 +128,35 @@ def deployment():
                 "proof": {"verified": True, "target_identity": target,
                           "source_identity": "source", "manifest_sha256": "f" * 64},
             })
-        env["TEST_COMPOSE_CONFIG"] = json.dumps(local_config if local_config is not None else {
+        config = local_config if local_config is not None else {
             "services": {name: {"environment": {}} for name in [*SERVICES, "research-reporting"]},
-        })
+        }
+        config.update(name="ai-trading-bot", volumes={"trading-control": {"name": "ai-trading-bot_trading-control"}})
+        config["services"]["gateway-controller"] = {
+            "environment": {"GATEWAY_COMPOSE_PROJECT": "ai-trading-bot"}}
+        env["TEST_COMPOSE_CONFIG"] = json.dumps(config)
         if dotenv_backend is not None:
             with (work / ".env").open("a") as out:
                 out.write(f"RESEARCH_STORAGE_BACKEND={dotenv_backend}\n")
-        result = subprocess.run(
-            ["sh", str(ROOT / "scripts/restart_6am.sh" if morning else HELPER), *args], cwd=work, env=env,
-            text=True, capture_output=True, check=False,
-        )
+        with (work / ".gateway-lifecycle.lock").open("a") as lock:
+            if locked:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = subprocess.run(
+                ["sh", str(ROOT / "scripts/restart_6am.sh" if morning else HELPER), *args], cwd=work, env=env,
+                text=True, capture_output=True, check=False,
+            )
         calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         assert not (work / "secret-env-was-executed").exists()
+        if (work / "control.sqlite3").exists():
+            with sqlite3.connect(work / "control.sqlite3") as conn:
+                row = conn.execute("SELECT desired_connected,maintenance FROM gateway_control").fetchone()
+                if desired is not None:
+                    expected = True if (morning or "--restart" in args) and any(
+                        call[-1] == "morning-reconnect" for call in calls) and fail != "morning-reconnect" else desired
+                    assert row[0] == int(expected), "Lifecycle changed connection intent outside the scheduled reconnect"
+                    assert conn.execute("SELECT * FROM entry_control").fetchone() == (1, 1, 7)
+                if fail != "maintenance-off":
+                    assert row[1] == 0, "Lifecycle leaked its maintenance fence"
         return result, calls
 
     try:
@@ -95,8 +166,21 @@ def deployment():
 
 
 SERVICES = ["execution-agent", "intraday-observer", "shadow-worker", "calibration-worker", "trading-bot"]
+RUNTIME_SERVICES = [*SERVICES, "gateway-controller"]
 GATEWAY = ["compose", "up", "-d", "--no-deps", "--no-recreate", "ib-gateway"]
 CONFIG = ["compose", "config", "--format", "json"]
+
+
+def lifecycle(calls):
+    return [call for call in calls if call[0] != "run"]
+
+
+def control_actions(calls):
+    return [call[-1] for call in calls if call[0] == "run"]
+
+def starts_broker(call):
+    return (call[:2] == ["compose", "up"] and "--no-start" not in call
+            and bool(set(call) & {"ib-gateway", "execution-agent", "intraday-observer"}))
 
 
 @pytest.mark.parametrize("mode", [None, "", "observe", "live"])
@@ -105,9 +189,9 @@ def test_all_modes_keep_protection_and_research_running(deployment, mode):
     assert result.returncode == 0, result.stderr
     assert [call for call in calls if call[0] == "compose"] == [
         CONFIG,
-        ["compose", "pull", *SERVICES],
+        ["compose", "pull", *RUNTIME_SERVICES],
         GATEWAY,
-        ["compose", "up", "-d", "--no-deps", "--pull", "never", *SERVICES],
+        ["compose", "up", "-d", "--no-deps", "--pull", "never", *RUNTIME_SERVICES],
     ]
     assert "dashboard controls new live entries" in result.stdout
 
@@ -129,28 +213,30 @@ def test_unexpected_argument_does_not_silently_select_a_mode(deployment):
 def test_failed_image_pull_preserves_existing_protective_agent(deployment):
     result, calls = deployment(fail="pull")
     assert result.returncode == 42
-    assert calls[-1] == ["compose", "pull", *SERVICES]
+    assert lifecycle(calls)[-1] == ["compose", "pull", *RUNTIME_SERVICES]
+    assert control_actions(calls)[-1] == "maintenance-off"
     assert not any("stop" in call or "up" in call for call in calls)
+    assert not any(call[0] == "update" for call in calls)
 
 
 @pytest.mark.parametrize("mode", ["observe", "live"])
 def test_first_transition_stops_ungated_agent_before_pull(deployment, mode):
     result, calls = deployment(mode, existing="legacy", fail="pull")
     assert result.returncode == 42
-    assert calls[-2:] == [["compose", "stop", "execution-agent"], ["compose", "pull", *SERVICES]]
+    assert lifecycle(calls)[-2:] == [["compose", "stop", "execution-agent"], ["compose", "pull", *RUNTIME_SERVICES]]
 
 
 def test_legacy_stop_failure_prevents_pulling_or_starting_anything(deployment):
     result, calls = deployment(fail="stop", existing="legacy")
     assert result.returncode == 42
-    assert calls[-1] == ["compose", "stop", "execution-agent"]
+    assert lifecycle(calls)[-1] == ["compose", "stop", "execution-agent"]
     assert not any("pull" in call or "up" in call for call in calls)
 
 
 def test_gateway_failure_does_not_start_execution_agent(deployment):
     result, calls = deployment(fail="up")
     assert result.returncode == 42
-    assert calls[-1] == GATEWAY
+    assert lifecycle(calls)[-1] == GATEWAY
     assert not any("up" in call and "execution-agent" in call for call in calls)
 
 
@@ -158,7 +244,7 @@ def test_fresh_install_does_not_need_existing_agent(deployment):
     result, calls = deployment(existing="missing")
     assert result.returncode == 0
     assert not any("stop" in call for call in calls)
-    assert ["compose", "up", "-d", "--no-deps", "--pull", "never", *SERVICES] in calls
+    assert ["compose", "up", "-d", "--no-deps", "--pull", "never", *RUNTIME_SERVICES] in calls
 
 
 @pytest.mark.parametrize("args", [(), ("--restart",)])
@@ -172,7 +258,8 @@ def test_legacy_image_cannot_be_started_even_on_restart(deployment, args):
 def test_daemon_inspection_failure_never_assumes_agent_absent(deployment):
     result, calls = deployment(fail="ls")
     assert result.returncode == 42
-    assert len(calls) == 2 and calls[0] == CONFIG
+    assert calls[0] == CONFIG and calls[-1][:2] == ["container", "ls"]
+    assert not any("up" in call or "run" in call for call in calls)
 
 
 @pytest.mark.parametrize("mode", ["observe", "live"])
@@ -180,10 +267,12 @@ def test_morning_restart_uses_shared_gate_and_local_images_without_control_write
     result, calls = deployment(mode, morning=True)
     assert result.returncode == 0
     assert ["compose", "restart", "ib-gateway"] in calls
-    assert ["compose", "up", "-d", "--no-deps", "--pull", "never", "--force-recreate", *SERVICES] in calls
+    assert ["compose", "up", "-d", "--no-deps", "--pull", "never", "--force-recreate", *RUNTIME_SERVICES] in calls
     assert not any(call[:2] == ["compose", "pull"] or call[0] == "cp" for call in calls)
-    assert calls[-1] == ["exec", "execution-agent", "python3", "/app/restart_and_health_check.py"]
-    assert not any("trading_control" in " ".join(call) for call in calls)
+    health = ["exec", "execution-agent", "python3", "/app/restart_and_health_check.py"]
+    assert health in calls
+    assert calls.index(health) < len(calls) - 1
+    assert control_actions(calls)[-1] == "maintenance-off"
 
 
 @pytest.mark.parametrize("failure", ["up", "exec"])
@@ -199,7 +288,7 @@ def test_runtime_deploy_cannot_execute_order_operations_or_restart_gateway(deplo
     result, calls = deployment(mode)
     assert result.returncode == 0
     for call in calls:
-        if call[0] in {"inspect", "container", "image"}:
+        if call[0] in {"inspect", "container", "image", "run", "update"}:
             continue
         assert call[0] == "compose"
         operation = call[1]
@@ -210,11 +299,161 @@ def test_runtime_deploy_cannot_execute_order_operations_or_restart_gateway(deplo
             assert call == GATEWAY
 
 
+def test_disconnected_intent_is_preserved_by_ordinary_deployment(deployment):
+    result, calls = deployment(desired=False, gateway="stopped")
+    assert result.returncode == 0, result.stderr
+    assert ["compose", "stop", "execution-agent", "intraday-observer", "ib-gateway"] in calls
+    assert ["compose", "create", "--no-recreate", "--pull", "never", "ib-gateway"] in calls
+    assert ["compose", "up", "--no-start", "--no-deps", "--pull", "never",
+            "execution-agent", "intraday-observer"] in calls
+    for call in calls:
+        assert not starts_broker(call)
+        assert call[:2] != ["compose", "restart"]
+        assert call[0] != "exec"
+    assert control_actions(calls) == [
+        "maintenance-on", "bootstrap-disconnected", "desired", "quiesced",
+        "stop-fence", "desired", "maintenance-off"]
+
+
+def test_morning_restart_reconnects_after_operator_disconnect(deployment):
+    result, calls = deployment(desired=False, gateway="stopped", morning=True)
+    assert result.returncode == 0, result.stderr
+    actions = control_actions(calls)
+    assert actions.index("maintenance-on") < actions.index("morning-reconnect") < actions.index("desired")
+    assert ["compose", "restart", "ib-gateway"] in calls
+    assert ["compose", "up", "-d", "--no-deps", "--pull", "never", "--force-recreate", *RUNTIME_SERVICES] in calls
+    assert ["exec", "execution-agent", "python3", "/app/restart_and_health_check.py"] in calls
+    assert actions[-1] == "maintenance-off"
+    assert "quiesced" not in actions
+
+
+@pytest.mark.parametrize("gateway", ["stopped", "missing"])
+def test_new_state_adopts_stopped_gateway_instead_of_legacy_default_on(deployment, gateway):
+    result, calls = deployment(desired=None, gateway=gateway, existing="missing")
+    assert result.returncode == 0, result.stderr
+    assert "bootstrap-disconnected" in control_actions(calls)
+    assert not any(starts_broker(call) for call in calls)
+    assert ["compose", "create", "--no-recreate", "--pull", "never", "ib-gateway"] in calls
+    assert ["compose", "up", "--no-start", "--no-deps", "--pull", "never",
+            "execution-agent", "intraday-observer"] in calls
+
+
+def test_new_state_preserves_running_gateway_without_recreation(deployment):
+    result, calls = deployment(desired=None)
+    assert result.returncode == 0, result.stderr
+    assert GATEWAY in calls
+    assert "bootstrap-connected" in control_actions(calls)
+    assert ["update", "--restart=no", "ib-gateway"] in calls
+
+
+def test_saved_off_wins_over_incumbent_running_gateway(deployment):
+    result, calls = deployment(desired=False, gateway="running")
+    assert result.returncode == 0, result.stderr
+    assert GATEWAY not in calls
+    assert "bootstrap-connected" in control_actions(calls)
+    assert ["compose", "stop", "execution-agent", "intraday-observer", "ib-gateway"] in calls
+
+
+def test_off_waits_for_safe_boundary_before_stopping_broker_writer(deployment):
+    result, calls = deployment(desired=False)
+    assert result.returncode == 0, result.stderr
+    acknowledged = next(i for i, call in enumerate(calls) if call[-1] == "quiesced")
+    stopped = calls.index(["compose", "stop", "execution-agent", "intraday-observer", "ib-gateway"])
+    assert acknowledged < stopped
+
+
+@pytest.mark.parametrize("stale_ack", [False, True])
+def test_off_quiescence_timeout_never_kills_pending_writer(deployment, stale_ack):
+    result, calls = deployment(desired=False, quiesced=stale_ack, stale_ack=stale_ack)
+    assert result.returncode == 1
+    assert "did not acknowledge disconnect" in result.stderr
+    assert control_actions(calls).count("quiesced") == 60
+    assert not any(call[:2] == ["compose", "stop"] for call in calls)
+    assert not any(call[:2] in (["compose", "create"], ["compose", "up"]) for call in calls)
+    assert control_actions(calls)[-1] == "maintenance-off"
+
+
+def test_off_stopped_executor_needs_no_quiescence_ack(deployment):
+    result, calls = deployment(desired=False, existing="stopped", quiesced=False)
+    assert result.returncode == 0, result.stderr
+    assert "quiesced" not in control_actions(calls)
+    assert not any(starts_broker(call) for call in calls)
+
+
+def test_external_restart_between_wait_and_stop_requires_new_process_ack(deployment):
+    result, calls = deployment(desired=False, stale_at_stop=True)
+    assert result.returncode == 1
+    assert "acknowledgment changed before disconnect" in result.stderr
+    assert not any(call[:2] == ["compose", "stop"] for call in calls)
+    assert control_actions(calls)[-1] == "maintenance-off"
+
+
+@pytest.mark.parametrize("fail", [
+    "pull", "create", "up", "desired", "quiesced", "stop-fence", "bootstrap-disconnected",
+])
+def test_disconnected_failure_clears_maintenance_without_reconnecting(deployment, fail):
+    result, calls = deployment(desired=False, gateway="stopped", fail=fail)
+    assert result.returncode == 42
+    assert control_actions(calls)[-1] == "maintenance-off"
+    assert not any(starts_broker(call) for call in calls)
+
+
+def test_failed_maintenance_clear_reports_error_not_success(deployment):
+    result, calls = deployment(desired=False, fail="maintenance-off")
+    assert result.returncode == 1
+    assert control_actions(calls)[-1] == "maintenance-off"
+
+
+def test_missing_gateway_capability_never_starts_services(deployment):
+    result, calls = deployment(image_gateway="")
+    assert result.returncode == 1
+    assert "lacks gateway control" in result.stderr
+    assert not any(call[:2] == ["compose", "up"] for call in calls)
+    assert control_actions(calls)[-1] == "maintenance-off"
+
+
+def test_foreign_project_container_is_not_modified(deployment):
+    result, calls = deployment(project="unrelated-project")
+    assert result.returncode != 0
+    assert "another Compose project/service" in result.stderr
+    assert not any(call[0] in {"run", "update"} or call[:2] == ["compose", "up"] for call in calls)
+
+
+def test_overlapping_deploy_and_cron_do_not_touch_docker(deployment):
+    result, calls = deployment(locked=True)
+    assert result.returncode == 1
+    assert "another gateway lifecycle operation" in result.stderr
+    assert calls == []
+
+
+def test_helpers_are_isolated_and_maintenance_brackets_all_lifecycle_writes(deployment):
+    result, calls = deployment()
+    assert result.returncode == 0, result.stderr
+    helpers = [call for call in calls if call[0] == "run"]
+    for call in helpers:
+        assert call[call.index("--entrypoint") + 1] == "python"
+        assert call[call.index("--network") + 1] == "none"
+        assert "--read-only" in call and "--cap-drop" in call
+        assert "no-new-privileges:true" in call
+        assert "--env-file" not in call
+        assert not any("docker.sock" in item or item.endswith("/.env") for item in call)
+        mounts = [call[i + 1] for i, item in enumerate(call) if item == "-v"]
+        assert len(mounts) == 4
+        assert all(mount.endswith(":ro") for mount in mounts[1:])
+    begin = next(i for i, call in enumerate(calls) if call[-1] == "maintenance-on")
+    end = next(i for i, call in enumerate(calls) if call[-1] == "maintenance-off")
+    for index, call in enumerate(calls):
+        if call[0] == "update" or (call[0] == "compose" and call[1] in {"stop", "create", "up", "restart"}):
+            assert begin < index < end
+    assert control_actions(calls).count("desired") == 2
+
+
 def test_workflow_ships_helper_and_passes_operator_mode_as_environment():
     text = WORKFLOW.read_text()
     source = re.search(r'^\s+source: "([^"]+)"', text, re.MULTILINE).group(1).split(",")
     assert "scripts/deploy_runtime.sh" in source
     assert "scripts/restart_6am.sh" in source
+    assert {"gateway_control.py", "manual_orders.py", "trading_control.py"} <= set(source)
     assert "docker-compose.yml" in source
     assert "TRADING_RUNTIME_MODE: ${{ vars.TRADING_RUNTIME_MODE || 'observe' }}" in text
     assert "envs: TRADING_RUNTIME_MODE,EXPECTED" in text
@@ -243,6 +482,28 @@ def test_compose_runs_protection_and_research_independent_of_runtime_label():
         assert "profiles:" not in service_block(name)
     dashboard = service_block("trading-bot")
     assert "depends_on:" not in dashboard
+
+
+def test_controller_is_the_only_socket_owner_and_broker_restarts_are_opt_in():
+    controller = service_block("gateway-controller")
+    assert 'command: ["python", "gateway_supervisor.py"]' in controller
+    assert "network_mode: none" in controller
+    assert "read_only: true" in controller
+    assert "no-new-privileges:true" in controller
+    assert "cap_drop:\n      - ALL" in controller
+    assert "/var/run/docker.sock:/var/run/docker.sock" in controller
+    assert "ports:" not in controller and "env_file:" not in controller
+    assert "restart: unless-stopped" in controller
+    assert "stop_grace_period: 200s" in controller
+    assert "GATEWAY_COMPOSE_PROJECT=${COMPOSE_PROJECT_NAME:-ai-trading-bot}" in controller
+    for name in ["ib-gateway", *SERVICES, "research-reporting"]:
+        assert "docker.sock" not in service_block(name)
+    for name in ("ib-gateway", "execution-agent", "intraday-observer", "gateway-controller"):
+        block = service_block(name)
+        assert 'com.centurylinklabs.watchtower.enable: "false"' in block
+        assert 'autoheal: "false"' in block
+        if name != "gateway-controller":
+            assert 'restart: "no"' in block
 
 
 def test_private_supabase_override_is_required_and_executor_only():
@@ -309,8 +570,8 @@ def test_gateway_browser_port_targets_pinned_image_listener():
     assert '"4002:4000"' in gateway
 
 
-def test_only_dashboard_and_execution_share_persistent_fixed_control_path():
-    for name in ("execution-agent", "trading-bot"):
+def test_only_dashboard_execution_and_controller_share_persistent_fixed_control_path():
+    for name in ("execution-agent", "trading-bot", "gateway-controller"):
         block = service_block(name)
         assert "trading-control:/app/control" in block
         assert "TRADING_CONTROL_PATH=/app/control/trading-control.sqlite3" in block
@@ -389,7 +650,7 @@ def test_local_backend_validates_credentials_before_changing_runtime(deployment)
 def test_local_backend_starts_database_checks_restore_then_starts_consumers(deployment):
     result, calls = deployment(research="local", receipt=True, local_config=local_configuration())
     assert result.returncode == 0, result.stderr
-    start = ["compose", "up", "-d", "--no-deps", "--pull", "never", *SERVICES, "research-reporting"]
+    start = ["compose", "up", "-d", "--no-deps", "--pull", "never", *RUNTIME_SERVICES, "research-reporting"]
     db = ["compose", "up", "-d", "--no-deps", "--pull", "never", "--wait",
           "--wait-timeout", "120", "research-db"]
     assert calls.index(db) < calls.index(start)

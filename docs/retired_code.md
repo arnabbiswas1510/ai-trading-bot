@@ -3,6 +3,26 @@
 Every rule, constant or code path deliberately deleted from this repository is
 recorded here **before** it is removed.
 
+## 2026-12-30: Unconditional broker-service startup during deploy and morning restart
+
+**Replaced:** unconditional `ib-gateway`, `execution-agent` and
+`intraday-observer` startup/restart branches in `scripts/deploy_runtime.sh` and
+`scripts/restart_6am.sh`, and their autonomous Docker `unless-stopped` restart
+policies in `docker-compose.yml`. Deployment expectations live in
+`tests/test_deploy_runtime.py`. The production user crontab invoked the morning
+script; whether every historical restart ran is not established.
+
+Persistent gateway connection intent now governs these services. The isolated
+gateway controller supervises recovery only when connected operation is requested.
+Ordinary deployment preserves an intentional disconnect. At the operator's
+request, the scheduled 6 a.m. New York restart explicitly restores connected
+intent so a forgotten disconnect ends in the morning. Existing entry permission and broker-held orders are
+untouched. See `decisions/2026-12-30_manual-ibkr-connection-control.md`.
+
+Recover the old lifecycle with `git show a63dab7:<path>`. Restore unconditional
+startup only if the operator explicitly retires login release and its durable
+disconnect contract; never restore it as a shortcut around a controller error.
+
 ## 2026-12-30: Manual-page purchase-mode picker and blank-on-missing valuations
 
 **Removed from the browser:** the `Purchase management default` panel and its

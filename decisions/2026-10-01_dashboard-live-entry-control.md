@@ -1,7 +1,14 @@
 # Dashboard permission for real entries, with continuous protection and research
 
 Date: 2026-10-01
-Status: Accepted — with documented UI-order and ownership-authority exceptions
+Status: Accepted — with documented UI-order, ownership-authority and explicit gateway-disconnect exceptions
+
+> 2026-12-30: [Manual IBKR connection control](2026-12-30_manual-ibkr-connection-control.md)
+> adds an operator-confirmed login release that intentionally pauses protection
+> and broker observation. Entry-permission OFF remains protect-only while
+> connected; gateway OFF is separate and survives ordinary deployment/reboot.
+> The scheduled 6 a.m. New York restart ends a forgotten gateway disconnect.
+> Reconnect preserves the saved entry permission and does not grant a new one.
 
 > 2026-12-11: [Standalone manual trading](2026-12-11_standalone-manual-trading.md)
 > adds a separately confirmed UI purchase/sale path that works with entry permission

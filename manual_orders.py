@@ -155,6 +155,8 @@ def create_schema(conn):
                 request_id TEXT PRIMARY KEY, refs TEXT NOT NULL
             );
         """)
+    import gateway_control
+    gateway_control.create_schema(conn)
     # Keep old claims, fills and unknown submissions. Never reinterpret an old
     # confirmation after an upgrade to a different management contract.
     for table, columns in {
@@ -176,6 +178,7 @@ def create_schema(conn):
 
 
 def automation_clear(conn):
+    require_gateway_enabled(conn)
     if pending_mode(conn) or conn.execute(
         "SELECT 1 FROM manual_orders WHERE state IN "
         "('quote_requested','preview','confirmed','submitting','working','partial','unknown') "
@@ -301,10 +304,17 @@ def takeover(tickers, *, recovery=False):
 
 
 def require_ready(conn):
+    require_gateway_enabled(conn)
     service = conn.execute("SELECT * FROM manual_service WHERE id=1").fetchone()
     if (not service or service["protocol"] != PROTOCOL or not service["ready"]
             or not 0 <= time.time() - service["updated"] <= 90):
         raise ManualOrderError("Compatible execution agent not ready; no command accepted.")
+
+
+def require_gateway_enabled(conn):
+    import gateway_control
+    if not gateway_control.requested_connected(conn):
+        raise ManualOrderError("IBKR is intentionally disconnected; reconnect before placing orders.")
 
 
 def require_stable(conn):
@@ -402,6 +412,7 @@ def discard(request_id):
 
 
 def status():
+    import gateway_control
     with transaction(read_only=True) as conn:
         service = conn.execute("SELECT * FROM manual_service WHERE id=1").fetchone()
         mode = mode_status(conn)
@@ -420,8 +431,10 @@ def status():
             "mode": mode,
             "transitions": [dict(r) | {"scope": json.loads(r["scope"])} for r in conn.execute(
                 "SELECT * FROM mode_requests ORDER BY created DESC LIMIT 20")],
+            "gateway": gateway_control.status(conn),
             "ready": bool(service and service["ready"] and service["protocol"] == PROTOCOL
-                          and 0 <= time.time() - service["updated"] <= 90),
+                          and 0 <= time.time() - service["updated"] <= 90
+                          and gateway_control.requested_connected(conn)),
         }
 
 

@@ -40,6 +40,44 @@ hiding the discrepancy. See
 `decisions/2026-09-30_broker-confirmed-sell-safety.md` and
 [sell logic](sell_logic.md).
 
+## IBKR login connection control
+
+The manual page's gateway intent is persisted in `gateway_control` and its
+request journal `gateway_requests` inside `TRADING_CONTROL_PATH`, not in `.env`.
+It is independent of the saved entry permission. Existing running installations
+are adopted; a stopped Gateway on first controller use does not log in
+automatically. Preserve the `trading-control` volume across deployment.
+
+A manual Disconnect lasts until Connect or the scheduled **6 a.m. New York**
+restart. `restart_6am.sh` invokes the shared helper with `--restart`, which
+atomically records connected intent inside its maintenance fence before restarting
+services. Ordinary deployment does not do this. The morning reconnect never
+changes entry permission or purchase management, and login approval can still
+delay actual readiness.
+
+Only the isolated gateway controller receives the Docker socket. The web and
+execution containers do not. The controller validates the expected Compose
+project using `GATEWAY_COMPOSE_PROJECT` (the deployment's project identity;
+default `ai-trading-bot`) and fixed service names. This is non-secret deployment
+identity, not a trading parameter or permission to control arbitrary containers.
+
+Controller observations older than **30 seconds** are unavailable. Connected
+status requires broker-connected and manual-worker evidence at most **90 seconds**
+old and newer than the current request/executor start. These are fixed safety
+checks, not environment-overridable strategy thresholds. No new Supabase
+migration, password or broker credential is introduced. See
+`decisions/2026-12-30_manual-ibkr-connection-control.md` and
+[manual trading](manual_trading.md) for the confirmation and downtime contract.
+
+The controller polls every **2 seconds** and publishes an independent heartbeat
+every **3 seconds**. It waits at most **120 seconds** for a safe executor boundary
+before reporting an error rather than force-killing writes, and **300 seconds**
+for login/readiness before reporting a timeout. Connection-retry backoff checks
+intent at least every **5 seconds** at safe retry boundaries, never inside an
+order's broker sleep. Docker stop grace is **30 seconds** for Gateway/executor
+and **90 seconds** for the observer; the controller itself has a **200-second**
+shutdown grace so an in-flight lifecycle action can complete.
+
 ## Intraday research recording
 
 These settings govern recording/research only, never live buy/sell thresholds.
@@ -71,15 +109,17 @@ fallback. Live-source reads still use Supabase. Local mode retains raw research
 without automatic age-based purging; watch disk usage and maintain archives.
 
 `TRADING_RUNTIME_MODE` remains a validated **GitHub repository Actions variable**
-accepting `observe` (default) or `live`. Both start real protective execution,
-the observer, shadow worker, calibration worker and dashboard. Neither value enables new real buys.
+accepting `observe` (default) or `live`. Both permit real protective execution and
+the observer when the saved gateway connection intent is ON. An intentional
+gateway OFF keeps those broker clients stopped; shadow, calibration and dashboard
+services can remain running. Neither runtime value enables new real buys.
 The local helper accepts the same compatibility setting:
 `TRADING_RUNTIME_MODE=observe sh scripts/deploy_runtime.sh`.
 
 The dashboard instead owns persistent `live_entries_enabled`, initially false.
 It is not a strategy environment override or a calibration parameter.
 `TRADING_CONTROL_PATH` defaults to `/app/control/trading-control.sqlite3`;
-Compose pins the identical path in the web and execution containers on the
+Compose pins the identical path in the web, execution and gateway-controller containers on the
 dedicated `trading-control` volume. `TRADING_CONTROL_TOKEN` defaults blank,
 locking API writes until a private token of at least 32 characters is configured.
 Removing the token does not revoke an already saved permission. The UI polls

@@ -10,6 +10,13 @@ cash reset: existing positions and their state, prior sales, re-entry
 restrictions, cash/equity and broker protection. This does not manufacture
 history from before recording began.
 
+The manual-page IBKR disconnect also stops the independent observer and embedded
+broker capture. Web, shadow and calibration services may remain running, but no
+fresh broker evidence is available until reconnect. These intervals remain real
+data gaps; the connection toggle does not fabricate observations, reset evidence
+or silence independent research-health alarms. See
+`decisions/2026-12-30_manual-ibkr-connection-control.md` for why.
+
 ## Deploying
 
 For filesystem storage, follow [the export-first migration runbook](filesystem_research.md)

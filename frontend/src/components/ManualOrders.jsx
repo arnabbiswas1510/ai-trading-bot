@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { activeOrderStates, createManualOrdersSession, holdingPerformance, orderLabel, purchaseBlocked, validatePurchase } from '../lib/manualOrders';
+import { activeOrderStates, createManualOrdersSession, gatewayToggle, holdingPerformance, orderLabel, purchaseBlocked, validatePurchase } from '../lib/manualOrders';
 
 const dollars = cents => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const amount = value => value === null ? '—' : dollars(value * 100);
@@ -22,6 +22,7 @@ export default function ManualOrders() {
   const session = useRef(null);
   const requestId = useRef(null);
   const inFlight = useRef(false);
+  const gatewayRequest = useRef(null);
 
   useEffect(() => {
     const client = createManualOrdersSession(setView);
@@ -43,6 +44,7 @@ export default function ManualOrders() {
   }
 
   const data = view.data;
+  const gateway = gatewayToggle(data);
   const blocked = purchaseBlocked(data, now);
   const stale = !data?.ready || !data?.agent_seen || now < data.agent_seen || now - data.agent_seen > 90;
   const cash = data?.cash;
@@ -51,6 +53,26 @@ export default function ManualOrders() {
   const visible = data?.orders.filter((o, i) => i === 0 || activeOrderStates.has(o.state) ||
     (o.protocol === 2 && o.order_id != null && !o.booked)) || [];
   function change(setter, value) { setter(value); requestId.current = null; }
+
+  async function toggleGateway(retry = false) {
+    if (gateway.blocked || inFlight.current) return;
+    const connected = retry ? data.gateway.desired_connected : !data.gateway.desired_connected;
+    const message = connected ?
+      'Connect IBKR? Log out of your personal IBKR trading session first. Bot monitoring and any already-enabled automated trading will resume after reconciliation. Login approval may be required.' :
+      'Disconnect IBKR to use your personal trading login? Bot monitoring, automatic exits and manual-page orders will pause. Existing broker orders will NOT be cancelled and may still fill. IBKR will reconnect automatically at the scheduled 6:00 a.m. New York restart, or when you press Connect.';
+    if (!window.confirm(message)) return;
+    const key = `${connected}:${data.gateway.revision}`;
+    if (gatewayRequest.current?.key !== key) {
+      gatewayRequest.current = { key, id: crypto.randomUUID() };
+    }
+    await action(async () => {
+      await session.current.command('/gateway', {
+        connected, revision: data.gateway.revision, request_id: gatewayRequest.current.id,
+        acknowledgement: connected ? 'CONNECT IBKR' : 'DISCONNECT IBKR AND PAUSE MONITORING',
+      });
+      gatewayRequest.current = null;
+    });
+  }
 
   async function preview(event) {
     event.preventDefault();
@@ -134,6 +156,26 @@ export default function ManualOrders() {
     <section className="card" style={{ padding: 24 }}>
       {(error || view.error) && <p role="alert" style={warning}>{error || view.error}</p>}
       {view.checking && <p>Loading account status…</p>}
+      <section aria-label="IBKR connection" style={{ marginBottom: 24 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+          <strong>IBKR · {gateway.state}</strong>
+          <button className="btn btn-secondary" disabled={busy || gateway.blocked} onClick={() => toggleGateway()}>
+            {gateway.label}
+          </button>
+          {data?.gateway?.phase === 'ERROR' && <button className="btn btn-secondary" disabled={busy || gateway.blocked}
+            onClick={() => toggleGateway(true)}>Retry {data.gateway.desired_connected ? 'connection' : 'disconnect'}</button>}
+        </div>
+        {['ERROR', 'UNAVAILABLE'].includes(data?.gateway?.phase) && <p role="status" style={{ color: 'var(--text-secondary)', marginTop: 8 }}>
+          {data?.gateway?.detail || 'Waiting for gateway controller status.'}
+        </p>}
+        {data?.gateway?.warning && <p role="alert" style={warning}>{data.gateway.warning}</p>}
+        {data?.gateway?.desired_connected === false && <p style={{ color: 'var(--text-secondary)', marginTop: 8 }}>
+          Reconnects at 6 a.m. ET
+        </p>}
+        {data?.gateway?.desired_connected && gateway.blocked && data.orders.some(order =>
+          activeOrderStates.has(order.state) || (order.protocol === 2 && order.order_id != null && !order.booked)) &&
+          <p style={warning}>Finish or discard the current order before disconnecting.</p>}
+      </section>
       <div role="tablist" aria-label="Order action" style={{ display: 'flex', gap: 12, marginBottom: 24 }}>
         {['BUY', 'SELL'].map(value => <button key={value} role="tab" aria-selected={tab === value}
           className={`btn ${tab === value ? 'btn-primary' : 'btn-secondary'}`}

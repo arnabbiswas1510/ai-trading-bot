@@ -4,6 +4,14 @@
 **Commit:** Initial architecture
 **Status:** In force — do not collapse
 
+> 2026-12-30 exception: explicit operator-confirmed gateway disconnect may stop
+> execution to release the trading login. The web writes shared local intent;
+> only a separate isolated lifecycle controller has Docker access. It remains
+> distinct from brokerage order execution. Shared SQLite supersedes the original
+> Supabase-only communication constraint for these operational controls.
+> See `2026-12-30_manual-ibkr-connection-control.md`. Dashboard failure itself
+> still does not authorize stopping protection.
+
 ## Decision
 
 Maintain strict separation between two Docker containers:

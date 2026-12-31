@@ -17,6 +17,16 @@ additional password. See [manual setup](manual_trading.md) and
 real orders. It does not force a buy, change strategy thresholds or start a new
 research run. Enabling asks for explicit confirmation.
 
+**Gateway connection is separate.** The manual page's Connect/Disconnect IBKR
+control releases the actual brokerage login. Disconnect pauses monitoring and
+automatic exits, unlike this dashboard's protect-only entry switch. It does not
+cancel broker orders or change saved entry permission. Reconnect may therefore
+resume already-enabled automatic entries after reconciliation. Ordinary deployment
+preserves disconnection; the scheduled 6 a.m. New York restart reconnects
+automatically without changing entry permission. See
+`decisions/2026-12-30_manual-ibkr-connection-control.md` and
+[manual trading](manual_trading.md).
+
 ## One-time setup
 
 Set `TRADING_CONTROL_TOKEN` to a randomly generated private secret of at least
@@ -78,7 +88,9 @@ Manual buy tools must use this same path/mount; missing permission denies entry.
 Ordinary restarts, the morning restart and deployments preserve the property.
 `TRADING_RUNTIME_MODE` does not grant entry permission. Both accepted legacy
 values, `observe` and `live`, run real protection alongside the observer and
-shadow worker. The gateway is not recreated by deployment.
+shadow worker when connected operation is requested. An intentional gateway OFF
+keeps broker services stopped; web/research services can remain up. The gateway
+is not recreated by ordinary deployment.
 
 Missing/invalid entry permission blocks new strategy buys and surfaces an error.
 Missing ownership authority or the complete shared control store also blocks

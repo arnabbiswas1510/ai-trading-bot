@@ -77,12 +77,33 @@ Save and exit (Ctrl+X → Y → Enter)
 
 Apply the delivered patch and push from the operator's machine. Keep
 `TRADING_RUNTIME_MODE`, the GitHub repository Actions variable, unset or
-`observe`. The pipeline starts `execution-agent` for real protection alongside the
-independent observer, shadow worker and dashboard. New real buys require the
+`observe`. When gateway connection is requested, the pipeline starts
+`execution-agent` for real protection alongside the independent observer;
+an intentional manual-page Disconnect keeps broker services stopped. The shadow
+worker and dashboard can remain running. New real buys require the
 dashboard's persistent permission, initially OFF; it does not recreate an already-running
 gateway. Apply all three research migrations and configure the cloud watchdog
 as described in `docs/intraday_research.md`.
 Real secrets remain on the production host, never in the patch.
+
+The manual page now offers Connect/Disconnect IBKR to release the Gateway login
+for personal trading. Use it instead of raw service commands for normal login
+handover. Disconnected means the local services are stopped, not proof of
+instantaneous broker-side session release. Log out of the personal session before
+Connect; wait for the page's actual connected state and complete any IBKR login
+approval. Ordinary deployment preserves OFF; the scheduled 6 a.m. New York job
+automatically requests reconnection if the operator has not already connected.
+Its Docker socket access is host-root-equivalent and belongs only in the isolated
+controller, never the web container. See
+`decisions/2026-12-30_manual-ibkr-connection-control.md` for why.
+
+**Existing Gateway migration:** ordinary deployment does not recreate an
+already-running Gateway just to add Docker labels. Its restart policy can be
+updated in place, but Watchtower/autoheal exclusion labels cannot. If the manual
+page reports a missing automatic-update exclusion, arrange a planned,
+operator-controlled Gateway recreation or an equivalent host-side exclusion.
+Until then, an external lifecycle manager remains an authority outside the
+controller. Never silently restart or replace the login to clear this warning.
 
 The executor requires the host's resolved `INTRADAY_SUPABASE_KEY` for the same
 Supabase project; Compose supplies it as that container's `SUPABASE_KEY` only.
@@ -100,17 +121,22 @@ executor initializes missing local tables without resetting saved permissions.
 See `docs/manual_trading.md` and the deployment addendum in
 `decisions/2026-12-11_operator-orders-and-management-modes.md`.
 
-### Step 9: Restart the gateway
+### Step 9: Apply changed gateway settings during an explicit disconnect
+
+Choose **Disconnect IBKR** on the manual page and wait for **Disconnected**.
+Only then recreate the stopped Gateway to load changed credentials/settings or
+the automatic-update exclusion labels:
+
 ```bash
 ssh -p 22 pom@192.168.10.2
 cd /home/pom/docker/ai-trading-bot
-docker compose --profile live stop execution-agent
-docker compose --profile observe stop intraday-observer shadow-worker
-docker compose stop ib-gateway
-docker compose up -d ib-gateway
+docker compose create --force-recreate ib-gateway
 ```
 
-Wait 90 seconds, then check:
+This creates the Gateway stopped; it does not override saved OFF intent.
+Log out of any personal IBKR trading session, then choose **Connect IBKR** and
+wait for its observed connection state. Login approval may be required. For
+diagnosis, inspect bounded logs:
 ```bash
 docker logs ib-gateway --tail 20
 ```
@@ -124,7 +150,7 @@ IBC: TOTP code entered successfully
 IBC: Login completed
 ```
 
-### Step 10: Resume observation, not trading
+### Step 10: Confirm observation and saved trading permission
 ```bash
 TRADING_RUNTIME_MODE=observe sh scripts/deploy_runtime.sh
 docker logs intraday-observer -f
@@ -133,7 +159,7 @@ docker logs intraday-observer -f
 Check **Backtester -> Recorded intraday research** for the observer's recent
 heartbeat, snapshots and errors. Check the separate **Real trading control**
 panel for the execution agent's recent acknowledgment and broker connectivity.
-The agent runs protective exits even with new buys OFF. Starting new real buys
+When connected, the agent runs protective exits even with new buys OFF. Starting new real buys
 requires the authenticated dashboard switch, not `TRADING_RUNTIME_MODE=live`.
 See `docs/trading_control.md`, `docs/intraday_research.md` and
 `decisions/2026-10-01_dashboard-live-entry-control.md`.

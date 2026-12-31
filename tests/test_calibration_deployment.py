@@ -458,6 +458,31 @@ def test_missing_current_executor_prevents_any_candidate_start(work, monkeypatch
     with pytest.raises(subprocess.CalledProcessError):
         preflight.probe_candidates(work)
 
+def test_candidate_commands_replace_broker_entrypoint_and_never_import_executor(monkeypatch, work):
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        assert args[:8] == ["docker", "compose", "run", "--rm", "--no-deps", "-T",
+                            "--entrypoint", "python"]
+        assert args[-2] == "-c"
+        return subprocess.CompletedProcess(args, 0, stdout='{"snapshot": true}')
+    monkeypatch.setattr(preflight.subprocess, "run", run)
+    assert preflight.probe_service(work, "execution-agent", "print('{}')") == {"snapshot": True}
+    assert calls[0][8] == "execution-agent"
+    observed = []
+    def record(root, service, code):
+        observed.append(code)
+        return {}
+    monkeypatch.setattr(preflight, "probe_service", record)
+    monkeypatch.setattr(preflight, "probe_current_execution", lambda root, code: {})
+    with pytest.raises(ValueError, match="snapshot"):
+        preflight.probe_candidates(work)
+    assert len(observed) == 3
+    for code in observed:
+        assert "execution_agent" not in code
+        assert "ib_insync" not in code and "gateway_supervisor" not in code
+        assert "connect(" not in code
+
 
 @pytest.mark.parametrize("running", [False, True])
 def test_incumbent_identity_probe_works_when_protective_container_is_stopped(work, monkeypatch, running):
@@ -560,12 +585,17 @@ def test_preflight_failure_precedes_any_service_lifecycle(work, restart):
     (work / "scripts/validate_calibration_deployment.py").write_text("raise SystemExit(42)\n")
     services = ("execution-agent", "intraday-observer", "shadow-worker",
                 "calibration-worker", "trading-bot", "research-reporting")
+    config = {"name": "ai-trading-bot",
+              "volumes": {"trading-control": {"name": "ai-trading-bot_trading-control"}},
+              "services": {name: {"environment": {}} for name in services}}
+    config["services"]["gateway-controller"] = {
+        "environment": {"GATEWAY_COMPOSE_PROJECT": "ai-trading-bot"}}
     docker = work / "docker"
     docker.write_text(
         f"#!{sys.executable}\n"
         "import sys\n"
         "assert sys.argv[1:] == ['compose', 'config', '--format', 'json']\n"
-        f"print({json.dumps({'services': {name: {'environment': {}} for name in services}})!r})\n"
+        f"print({json.dumps(config)!r})\n"
     )
     docker.chmod(0o755)
     env = dict(os.environ, PATH=f"{work}{os.pathsep}{os.environ['PATH']}")

@@ -2,6 +2,13 @@
 
 Every exit rule in the live agent, in evaluation order.
 
+**Intentional gateway disconnection pauses bot-side exits.** The manual page's
+Disconnect IBKR control stops execution and releases the login after a safe
+boundary. It does not cancel broker-held orders, which may still fill. Manual-site
+sales also require reconnection and fresh inventory/quotes. This is separate from
+the entry-permission switch, whose OFF state normally keeps protection running.
+See `decisions/2026-12-30_manual-ibkr-connection-control.md` for why.
+
 **Latest scheduled parameter review (2026-12-04, November checkpoint):** no live
 parameter changed. The available history has 68 sale rows (67 positions),
 ending September 29; it contains no October/November exits. A Phase 2 arm at

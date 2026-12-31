@@ -8,6 +8,7 @@ from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 from typing import Optional
 
 import manual_orders as store
+import gateway_control
 
 
 def browser_request(request):
@@ -53,7 +54,7 @@ def call(function, *args):
     try:
         with store.operation():
             return function(*args)
-    except store.ManualOrderError as exc:
+    except (store.ManualOrderError, gateway_control.GatewayControlError) as exc:
         raise HTTPException(409, str(exc)) from exc
     except (sqlite3.Error, OSError) as exc:
         raise HTTPException(503, "Manual storage unavailable. Refresh status; a lost response does not prove an order failed.") from exc
@@ -75,6 +76,19 @@ class Confirmation(BaseModel):
 class ModeRequest(BaseModel):
     request_id: StrictStr
     target: StrictStr
+
+
+class GatewayRequest(BaseModel):
+    connected: StrictBool
+    revision: StrictInt
+    request_id: StrictStr
+    acknowledgement: StrictStr
+
+
+@router.post("/gateway")
+def set_gateway(body: GatewayRequest):
+    return call(gateway_control.request, body.connected, body.revision,
+                body.request_id, body.acknowledgement)
 
 
 @router.get("")

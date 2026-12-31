@@ -15,7 +15,10 @@ services:
   ib-gateway:
     image: heshiming/ibga@sha256:82bba0d8befb40720b4e70be604ca57cc234cc4930ddbaf5cc45ed6f41e586c9
     container_name: ib-gateway
-    restart: unless-stopped
+    restart: "no"  # Only gateway-controller may restore the saved connection intent.
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      autoheal: "false"
     ports:
       - "4002:4000"   # IB Gateway API port
       - "15800:5800"  # Host browser access -> the pinned image's noVNC listener
@@ -40,7 +43,10 @@ services:
   execution-agent:
     image: ghcr.io/arnabbiswas1510/ai-trading-bot-execution-agent:latest
     container_name: execution-agent
-    restart: unless-stopped
+    restart: "no"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      autoheal: "false"
     depends_on:
       - ib-gateway
     env_file:
@@ -69,7 +75,10 @@ services:
     image: ghcr.io/arnabbiswas1510/ai-trading-bot-execution-agent:latest
     container_name: intraday-observer
     command: ["python", "research_entrypoint.py", "intraday-observer"]
-    restart: unless-stopped  # Resume after gateway downtime/reboot, unless explicitly stopped.
+    restart: "no"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      autoheal: "false"
     stop_grace_period: 90s
     env_file:
       - .env
@@ -88,6 +97,35 @@ services:
     networks:
       - trading_bridge
       - research_bridge
+
+  # Docker socket access is host-root-equivalent despite the confinement below.
+  # Never share this socket with the web app, broker clients, or research workers.
+  gateway-controller:
+    image: ghcr.io/arnabbiswas1510/ai-trading-bot-execution-agent:latest
+    container_name: gateway-controller
+    command: ["python", "gateway_supervisor.py"]
+    restart: unless-stopped
+    stop_grace_period: 200s  # Finish an in-flight broker-client stop before replacement.
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      autoheal: "false"
+    environment:
+      - TRADING_CONTROL_PATH=/app/control/trading-control.sqlite3
+      - GATEWAY_COMPOSE_PROJECT=${COMPOSE_PROJECT_NAME:-ai-trading-bot}
+    volumes:
+      - trading-control:/app/control
+      - /var/run/docker.sock:/var/run/docker.sock
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   research-db:
     image: postgres:17.7-bookworm

@@ -25,12 +25,29 @@ export function validatePurchase(ticker, allocation, remaining) {
 
 export function purchaseBlocked(data, now = Date.now() / 1000) {
   if (!data) return 'Waiting for current status.';
+  if (data.gateway?.desired_connected === false) return 'IBKR is disconnected. Connect before placing orders.';
   if (data.automation_locked) return 'An old management change needs operator reconciliation in IBKR.';
   if (data.orders.some(order => activeOrderStates.has(order.state) ||
       (order.protocol === 2 && order.order_id != null && !order.booked))) return 'Finish the current request and its accounting/protection recovery first.';
   if (!data.agent_seen || now < data.agent_seen || now - data.agent_seen > 90) return 'Execution agent unavailable or stale. Wait for a ready update.';
   if (!data.ready) return data.agent_detail || 'Execution agent is not ready. Wait for a ready update.';
   return '';
+}
+
+export function gatewayToggle(data) {
+  const gateway = data?.gateway;
+  const changing = gateway?.phase === 'DISCONNECTING';
+  const pending = data?.automation_locked || data?.orders.some(order => activeOrderStates.has(order.state) ||
+    (order.protocol === 2 && order.order_id != null && !order.booked));
+  const blocked = !gateway?.write_available || gateway.phase === 'UNAVAILABLE' || changing ||
+    (gateway.desired_connected && pending);
+  const label = changing ? 'Disconnecting…' :
+    gateway?.desired_connected ? 'Disconnect IBKR' : 'Connect IBKR';
+  const state = {
+    CONNECTED: 'Connected', DISCONNECTED: 'Disconnected', CONNECTING: 'Connecting',
+    DISCONNECTING: 'Disconnecting', ERROR: 'Connection error', UNAVAILABLE: 'State unavailable',
+  }[gateway?.phase] || 'State unavailable';
+  return { blocked, label, state };
 }
 
 export const orderLabel = state => ({

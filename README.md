@@ -745,15 +745,24 @@ Dashboard at `http://localhost:8000`. **Real trading control** switches new real
 buys ON/OFF without restarting containers and shows saved permission separately
 from the agent's fresh acknowledgment. Initial permission is OFF (protect-only):
 bot-owned stops and protective exits continue; discretionary replacement rotations do
-not. Separately confirmed UI purchases require this switch OFF and obey their own
+not. Separately confirmed UI purchases work with this switch ON or OFF and obey their own
 CALIBRATING/LIVE management mode. Already submitted broker orders are not cancelled by
 the entry switch. Configure the private
 `TRADING_CONTROL_TOKEN` to unlock the switch. See
 [trading control](docs/trading_control.md) and
 `decisions/2026-10-01_dashboard-live-entry-control.md`.
 
-Deployment starts the execution agent, independent observer, shadow worker and
-dashboard together, without recreating the gateway. The GitHub repository Actions
+Deployment starts broker services only when persistent IBKR connection intent is
+ON. The manual page's **Disconnect IBKR** releases the Gateway login and pauses
+monitoring until Connect or the scheduled 6 a.m. New York restart; it does not cancel broker-held orders or
+change the saved entry permission. Web/research services can remain running.
+Ordinary deployments and host reboots preserve OFF. The scheduled morning restart
+automatically requests ON so a forgotten disconnect does not leave the bot offline.
+A dedicated network-isolated controller, not the web process, has the Docker
+access needed to supervise these services. See
+`decisions/2026-12-30_manual-ibkr-connection-control.md` for why.
+
+Ordinary deployment does not recreate the gateway. The GitHub repository Actions
 variable `TRADING_RUNTIME_MODE` accepts `observe` (default) and `live` for
 compatibility; neither enables real buys. Unknown values abort before Docker
 actions. The morning restart preserves the same persistent dashboard permission.
