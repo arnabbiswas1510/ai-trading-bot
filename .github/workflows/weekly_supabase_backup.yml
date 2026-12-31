@@ -68,6 +68,9 @@ jobs:
           echo "$GITHUB_WORKSPACE/.ci-tools" >> "$GITHUB_PATH"
 
       - name: Export Supabase to Parquet
+        # The wrapper resolves INTRADAY_SUPABASE_KEY from Bitwarden and maps it
+        # to this exporter's SUPABASE_KEY for private manual-trading recovery
+        # tables. No ordinary-key fallback or individual Actions secret.
         env:
           BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
           BACKUP_DRY_RUN: ${{ inputs.dry_run }}

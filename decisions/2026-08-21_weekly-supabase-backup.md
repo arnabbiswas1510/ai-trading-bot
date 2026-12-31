@@ -3,6 +3,11 @@
 - **Date:** 2026-08-21
 - **Status:** Accepted with errata; scope superseded in part by [trading-only backups](2026-10-04_trading-only-backup-scope.md)
 
+> **2026-12-31:** [Pipeline recovery](2026-12-31_calibration-pipeline-recovery.md)
+> expands retained trading coverage to 16 tables. The wrapper now supplies the
+> private key as child-only `SUPABASE_KEY` for manual-trading table access.
+> Research remains excluded; the older 13-table/ordinary-key scope is historical.
+
 > **2026-10-04:** "Every table" is no longer the recovery policy. Weekly backups
 > retain 13 trading-state tables and explicitly exclude calibration/benchmarking
 > research. Each known table must still be classified; all retained tables must

@@ -16,6 +16,7 @@ buy_date mapping for mock now=2026-06-17 (see test_prove_it_stop.py).
 """
 
 import datetime
+from itertools import count
 import pytest
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
@@ -46,6 +47,7 @@ def _make_ib(positions):
     ib.isConnected.return_value = True
     ib.RequestTimeout = 0
     ib.client.clientId = 1
+    ib.client.getReqId.side_effect = count(100)
     items = []
     for pos in positions:
         item = MagicMock()

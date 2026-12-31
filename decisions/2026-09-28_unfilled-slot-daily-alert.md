@@ -3,6 +3,10 @@
 - **Date:** 2026-09-28
 - **Status:** Accepted; backup exclusion superseded by [trading-only scope](2026-10-04_trading-only-backup-scope.md)
 
+> **2026-12-31:** `daily_notifications` remains retained in the now-16-table
+> trading backup inventory. See [pipeline recovery](2026-12-31_calibration-pipeline-recovery.md).
+> The alert behavior is unchanged; the older 13-table count is historical.
+
 > **2026-10-04:** The daily-notification behavior remains in force. The backup
 > exclusion recorded below is no longer current: the operator explicitly
 > includes `daily_notifications` in the required 13-table trading-state

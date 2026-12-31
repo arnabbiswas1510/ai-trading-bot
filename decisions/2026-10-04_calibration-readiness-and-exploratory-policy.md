@@ -3,6 +3,11 @@
 Date: 2026-10-04
 Status: Accepted; extended by [positive-profit eligibility](2026-12-04_evidence-led-profitable-calibration.md); backup inventory reference superseded by [trading-only scope](2026-10-04_trading-only-backup-scope.md)
 
+> **2026-12-31:** [Pipeline recovery](2026-12-31_calibration-pipeline-recovery.md)
+> adds explicit empty-input waiting and a complete pre-image test gate without
+> changing these risk/session settings or research-engine fingerprints. Trading
+> backups now retain 16 tables using private-key access; research remains excluded.
+
 > **2026-12-04:** the original numeric risk and sample limits remain; candidate
 > net profit must additionally be strictly positive after modeled costs.
 > Merely losing less cannot qualify. The new gate requires a new frozen engine

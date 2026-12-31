@@ -1,8 +1,13 @@
 # Isolate trading-state backups from calibration and benchmarking
 
 - **Date:** 2026-10-04
-- **Status:** Accepted trading-backup scope; separate research recovery extended by [filesystem research storage](2026-10-26_filesystem-research-storage.md)
+- **Status:** Accepted trading-only scope; inventory/credentials superseded in part by [calibration pipeline recovery](2026-12-31_calibration-pipeline-recovery.md); separate research recovery extended by [filesystem research storage](2026-10-26_filesystem-research-storage.md)
 - **Scope:** Backup inventory and credentials only; no trading or research rules
+
+> **2026-12-31:** Required coverage is now 16 tables, including three private
+> manual-trading recovery tables. The wrapper uses the existing private key for
+> the exporter rather than the ordinary key. Research remains excluded.
+> The original 13-table inventory and credential choice below are historical.
 
 > **2026-10-26:** The 13-table trading-backup exclusion still holds. Local-mode
 > research now has a separate export/import/cleanup workflow and filesystem

@@ -13,7 +13,10 @@ from zoneinfo import ZoneInfo
 from research_storage import research_client
 
 import config
-import database as db
+if __package__:
+    from . import database as db
+else:
+    import database as db
 import research_diagnostics as diagnostics
 from intraday_replay import build_dataset, run_comparison
 

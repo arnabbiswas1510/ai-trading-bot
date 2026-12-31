@@ -470,6 +470,24 @@ def test_workflow_ships_helper_and_passes_operator_mode_as_environment():
     assert "docker compose" not in script
 
 
+def test_images_cannot_ship_when_the_complete_screener_test_gate_fails():
+    import yaml
+    build = yaml.safe_load((ROOT / ".github/workflows/docker_build_push.yml").read_text())
+    daily = yaml.safe_load((ROOT / ".github/workflows/daily_screener.yml").read_text())
+    assert build["jobs"]["build-and-push"]["needs"] == "test"
+    gate = build["jobs"]["test"]
+    assert not gate.get("continue-on-error", False)
+    assert gate["permissions"] == {"contents": "read"}
+    test = next(step for step in gate["steps"] if "pytest" in step.get("run", ""))
+    scheduled = next(step for step in daily["jobs"]["run-screeners"]["steps"]
+                     if step["name"] == "Run Unit Tests")
+    assert test["run"].strip() == scheduled["run"].strip()
+    assert test["env"] == scheduled["env"]
+    assert not test.get("continue-on-error", False)
+    runtime = next(step for step in gate["steps"] if step.get("uses", "").startswith("actions/setup-python"))
+    assert runtime["with"]["python-version"] == "3.10"
+
+
 def service_block(name):
     text = (ROOT / "docker-compose.yml").read_text()
     return re.search(

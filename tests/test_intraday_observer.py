@@ -807,6 +807,9 @@ def test_compose_observer_runs_independently_alongside_protection():
     assert "profiles" not in compose["services"]["execution-agent"]
     assert service["command"] == ["python", "research_entrypoint.py", "intraday-observer"]
     assert "depends_on" not in service
-    assert service["restart"] == "unless-stopped"
+    assert service["restart"] == "no"
+    controller = compose["services"]["gateway-controller"]
+    assert controller["restart"] == "unless-stopped"
+    assert controller["command"] == ["python", "gateway_supervisor.py"]
     assert not any(value.startswith("INTRADAY_CAPTURE_ENABLED=") for value in service["environment"])
     assert "trading-control:/app/control" not in service["volumes"]

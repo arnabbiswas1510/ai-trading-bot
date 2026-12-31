@@ -7,6 +7,7 @@ position is left with no stop at all. Most of these tests exist to pin that
 down.
 """
 import datetime
+from itertools import count
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
@@ -23,6 +24,7 @@ def _broker(positions, account="U1"):
     ib.isConnected.return_value = True
     ib.RequestTimeout = 0
     ib.client.clientId = 1
+    ib.client.getReqId.side_effect = count(100)
     ib.managedAccounts.return_value = [account]
     items = [
         SimpleNamespace(

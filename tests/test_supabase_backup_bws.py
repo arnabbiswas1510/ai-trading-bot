@@ -1,4 +1,8 @@
-"""Backup vault bootstrap uses synthetic credentials and never launches a backup."""
+"""Backup vault bootstrap uses synthetic credentials and never contacts live services."""
+import os
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
 import pytest
 
 from scripts import run_intraday_reporting_bws as shared
@@ -23,9 +27,14 @@ def test_backup_credentials_arguments_and_exit_code(exit_code, capsys):
     assert kwargs["cwd"] == shared.ROOT
     assert not kwargs.get("shell", False)
     assert not any(key.startswith("BWS_") for key in kwargs["env"])
-    assert all(kwargs["env"][key] == "synthetic-" + key for key in backup.REQUIRED)
+    assert all(kwargs["env"][key] == "synthetic-" + key
+               for key in backup.REQUIRED if key != "INTRADAY_SUPABASE_KEY")
+    assert kwargs["env"]["SUPABASE_KEY"] == "synthetic-INTRADAY_SUPABASE_KEY"
     assert "INTRADAY_SUPABASE_KEY" not in kwargs["env"]
     assert "stale-direct-secret" not in str(calls[-1])
+    assert "synthetic-SUPABASE_KEY" not in str(calls[-1])
+    assert env["SUPABASE_KEY"] == "stale-direct-secret"
+    assert env["INTRADAY_SUPABASE_KEY"] == "stale-direct-secret"
     assert not capsys.readouterr().err
 
 
@@ -37,13 +46,87 @@ def test_input_is_passed_as_a_single_argument_not_executed():
     assert not calls[-1][1].get("shell")
 
 
-def test_backup_does_not_require_or_forward_private_research_key(capsys):
-    rows = [row for row in secret_rows() if row["key"] != "INTRADAY_SUPABASE_KEY"]
+def test_backup_does_not_require_or_forward_ordinary_key(capsys):
+    rows = [row for row in secret_rows() if row["key"] != "SUPABASE_KEY"]
     runner, calls = fake_runner(rows=rows)
-    assert backup.main([], {**ENV, "INTRADAY_SUPABASE_KEY": "stale-secret"}, runner) == 0
+    assert backup.main([], {**ENV, "SUPABASE_KEY": "stale-secret"}, runner) == 0
     assert len(calls) == 3
+    assert calls[-1][1]["env"]["SUPABASE_KEY"] == "synthetic-INTRADAY_SUPABASE_KEY"
     assert "INTRADAY_SUPABASE_KEY" not in calls[-1][1]["env"]
+    assert "stale-secret" not in str(calls[-1])
     assert not capsys.readouterr().err
+
+
+@pytest.mark.parametrize("problem", [
+    "missing", "empty", "whitespace", "placeholder", "duplicate", "conflict",
+    "newline", "cr", "nul", "non-string", "wrong-project",
+])
+def test_private_backup_key_fails_closed_without_ordinary_fallback(problem, capsys):
+    rows = secret_rows()
+    target = next(row for row in rows if row["key"] == "INTRADAY_SUPABASE_KEY")
+    if problem == "missing":
+        rows.remove(target)
+    elif problem in ("duplicate", "conflict"):
+        rows.append({**target, "value": target["value"] if problem == "duplicate" else "other"})
+    elif problem == "wrong-project":
+        target["projectId"] = "other"
+    else:
+        target["value"] = {
+            "empty": "", "whitespace": " \t", "placeholder": " @bws ",
+            "newline": "secret\n::error::injected", "cr": "secret\rdata",
+            "nul": "secret\0data", "non-string": 42,
+        }[problem]
+    runner, calls = fake_runner(rows=rows)
+    env = {**ENV, "SUPABASE_KEY": "ordinary-direct-key",
+           "INTRADAY_SUPABASE_KEY": "stale-private-key"}
+    assert backup.main([], env, runner) == 1
+    assert len(calls) == 2
+    error = capsys.readouterr().err
+    assert "secret named INTRADAY_SUPABASE_KEY" in error
+    for secret in ("ordinary-direct-key", "stale-private-key", "synthetic-SUPABASE_KEY"):
+        assert secret not in error
+    assert "::error::injected" not in error
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("denied", [False, True])
+def test_vault_key_reaches_exporter_and_private_table_failure_is_fatal(
+    dry_run, denied, monkeypatch, tmp_path,
+):
+    import supabase
+    import supabase_backup
+    from tests.test_supabase_backup import make_client
+
+    client = make_client({})
+    query = client.table.side_effect
+
+    def table_request(table):
+        if denied and table == "manual_order_audit":
+            raise PermissionError("private table access denied")
+        return query(table)
+
+    client.table.side_effect = table_request
+    factory = MagicMock(return_value=client)
+    monkeypatch.setattr(supabase, "create_client", factory)
+    monkeypatch.setattr(supabase_backup, "notify_failure", MagicMock())
+    vault_runner, calls = fake_runner()
+
+    def runner(command, **kwargs):
+        if command[0] == "bws":
+            return vault_runner(command, **kwargs)
+        assert command[1] == str(shared.ROOT / "supabase_backup.py")
+        with patch.dict(os.environ, kwargs["env"], clear=True):
+            return SimpleNamespace(returncode=supabase_backup.main(command[2:]))
+
+    args = ["--out-dir", str(tmp_path / "archive")]
+    if dry_run:
+        args.append("--dry-run")
+    assert backup.main(args, {**ENV, "SUPABASE_KEY": "ordinary-direct-key"}, runner) == (
+        1 if denied else 0
+    )
+    assert len(calls) == 2
+    factory.assert_called_once_with("synthetic-SUPABASE_URL", "synthetic-INTRADAY_SUPABASE_KEY")
+    assert {call.args[0] for call in client.table.call_args_list} == set(supabase_backup.TABLES)
 
 
 @pytest.mark.parametrize("key", backup.REQUIRED)

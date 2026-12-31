@@ -3,6 +3,24 @@
 Every rule, constant or code path deliberately deleted from this repository is
 recorded here **before** it is removed.
 
+## 2026-12-31: Ordinary-key-only trading backup routing
+
+**Replaced:** `scripts/run_supabase_backup_bws.py::REQUIRED` requiring ordinary
+`SUPABASE_KEY` and forwarding it unchanged to `supabase_backup.py`. Related tests
+live in `tests/test_supabase_backup_bws.py` and `tests/test_supabase_backup.py`.
+The path was active; its omission of the three manual-trading tables was caught
+by the failing backup-inventory test. No production backup was run during repair.
+
+The 16-table inventory includes private manual ownership, audit and schema state,
+so the wrapper now resolves existing `INTRADAY_SUPABASE_KEY`, maps it to the
+exporter child's `SUPABASE_KEY`, and removes the private alias. Research remains
+excluded and failed required-table access remains fatal. See
+`decisions/2026-12-31_calibration-pipeline-recovery.md`.
+
+Recover the former routing with `git show a265848:scripts/run_supabase_backup_bws.py`.
+Restore ordinary-key-only export only if every retained private trading table
+has another explicitly approved recovery path; never exclude it just to pass CI.
+
 ## 2026-12-30: Unconditional broker-service startup during deploy and morning restart
 
 **Replaced:** unconditional `ib-gateway`, `execution-agent` and

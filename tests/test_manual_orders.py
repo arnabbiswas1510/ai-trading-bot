@@ -12,6 +12,7 @@ from ib_insync import IB, Stock, Order, LimitOrder, OrderState, OrderStatus, Tra
 from ib_insync.util import UNSET_DOUBLE
 import pytest
 
+import execution_agent
 import manual_orders as store
 import manual_order_worker as worker
 import position_management as management
@@ -473,8 +474,7 @@ def test_real_adoption_primitives_use_fill_cost_age_and_registered_oca(ready, mo
     client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
     monkeypatch.setattr(worker, "executable_quote", lambda *a: (
         Stock("XYZ", "SMART", "USD", conId=10), 10100))
-    import orders
-    monkeypatch.setattr(orders.ea, "get_ibkr_account", lambda *a: "TEST")
+    monkeypatch.setattr(execution_agent, "get_ibkr_account", lambda *a: "TEST")
     active = []
     ib.reqAllOpenOrders.side_effect = lambda: list(active)
     ib.openTrades.side_effect = lambda: list(active)
@@ -789,8 +789,7 @@ def test_bot_policy_partial_ioc_is_protected_even_in_calibrating_mode(submitted_
     client.table.return_value.select.return_value.eq.return_value.execute.return_value.data = []
     monkeypatch.setattr(worker, "executable_quote", lambda *a: (
         Stock("XYZ", "SMART", "USD", conId=10), 10100))
-    import orders
-    monkeypatch.setattr(orders.ea, "get_ibkr_account", lambda *a: "TEST")
+    monkeypatch.setattr(execution_agent, "get_ibkr_account", lambda *a: "TEST")
     active = []
     ib.reqAllOpenOrders.side_effect = lambda: list(active)
     ib.openTrades.side_effect = lambda: list(active)

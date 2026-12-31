@@ -85,6 +85,9 @@ TABLES: dict[str, tuple[str, ...]] = {
     "daily_triggers":      ("triggered_at", "ticker"),
     "exit_requests":       ("id",),
     "ibkr_fills":          ("exec_id",),
+    "manual_order_audit":  ("request_id",),
+    "manual_order_schema": ("id",),
+    "manual_position_ownership": ("ticker",),
     "portfolio_positions": ("ticker",),
     "trade_history":       ("id",),
     "trigger_decisions":   ("decision_date", "ticker"),
@@ -336,6 +339,8 @@ replay and simulated-shadow research are excluded, as are retention-managed
 raw captures and diagnostic logs. The dated manifest's `excluded_tables`
 records the exclusions and reasons; these snapshots cannot restore research.
 Older archives may contain tables no longer included in new snapshots.
+Manual-order audit, schema capability and position ownership are trading
+recovery state and are included, not classified as research.
 
     parquet/table_name=<name>/snapshot_date=<YYYY-MM-DD>/data.parquet
     manifest/<YYYY-MM-DD>.json                                    <- row counts + checksums
@@ -497,8 +502,11 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = Path(args.out_dir).expanduser().resolve()
 
     tables = dict(TABLES)
-    if args.tables:
+    if args.tables is not None:
         requested = [t.strip() for t in args.tables.split(",") if t.strip()]
+        if not requested:
+            print("❌ --tables must select at least one retained table.")
+            return 2
         excluded = [t for t in requested if t in NOT_BACKED_UP]
         if excluded:
             print(f"❌ Table(s) excluded by backup policy: {', '.join(excluded)}")
@@ -509,10 +517,17 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         tables = {t: TABLES[t] for t in requested}
 
-    supabase_url = os.getenv("SUPABASE_URL")
-    supabase_key = os.getenv("SUPABASE_KEY")
-    if not supabase_url or not supabase_key:
-        print("❌ SUPABASE_URL and SUPABASE_KEY must be set.")
+    supabase_url = os.getenv("SUPABASE_URL", "")
+    # The Bitwarden wrapper maps INTRADAY_SUPABASE_KEY into this process-local
+    # SUPABASE_KEY, as the executor does. Never fall back to another credential.
+    supabase_key = os.getenv("SUPABASE_KEY", "")
+    if any(
+        not value.strip() or value.strip() == "@bws"
+        or any(char in value for char in ("\r", "\n", "\0"))
+        for value in (supabase_url, supabase_key)
+    ):
+        print("❌ SUPABASE_URL and SUPABASE_KEY must be resolved, nonempty, single-line values. "
+              "Full backups require the same-project service-role key.")
         return 2
 
     from supabase import create_client

@@ -83,6 +83,9 @@ function Campaign({ proposal, onReview }) {
     <h4>{proposal.title} — {label(proposal.status)}</h4>
     <CampaignCompletion proposal={proposal} />
     <ResearchEvidence proposal={proposal} />
+    {artifact.evaluation_activity?.has_opportunities === false && <p role="alert" style={{ ...muted, color: 'var(--color-warn)' }}>
+      No trading inputs. Calendar progress is not calibration progress; check the screener.
+    </p>}
     <p style={muted}>Training selects a candidate from earlier sessions. Evaluation tests that unchanged candidate on later observations.</p>
     <ol style={{ ...muted, paddingLeft: '1.5rem' }}>
       <li>Training: {artifact.training_start} through {artifact.training_end}.</li>
@@ -124,6 +127,7 @@ function Overview({ capture, shadow, inbox, detail, onReview }) {
           : inbox.data.settings.value.risk_policy == null ? 'Unset — exploratory only' : 'Explicit policy configured'}
           detail="Your policy must be set before a new evaluation campaign; setting it later cannot qualify old results." />
       </div>
+      {health?.last_error && <p role="alert" style={{ ...muted, color: 'var(--color-warn)' }}>{health.last_error}</p>}
       <ResourceState resource={capture} name="Collection health" />
       {collectors && <div className="table-container"><table>
         <thead><tr><th>Collector</th><th>Heartbeat</th><th>Last persisted output</th><th>Pending / dropped records</th><th>Last error</th></tr></thead>

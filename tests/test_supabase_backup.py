@@ -39,6 +39,9 @@ def test_only_trading_state_is_required_with_stable_primary_keys():
         "daily_triggers": ("triggered_at", "ticker"),
         "exit_requests": ("id",),
         "ibkr_fills": ("exec_id",),
+        "manual_order_audit": ("request_id",),
+        "manual_order_schema": ("id",),
+        "manual_position_ownership": ("ticker",),
         "portfolio_positions": ("ticker",),
         "trade_history": ("id",),
         "trigger_decisions": ("decision_date", "ticker"),
@@ -193,6 +196,48 @@ def test_snapshot_date_rejected_before_client_or_files(value, monkeypatch, tmp_p
     assert "valid YYYY-MM-DD" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("selection", ["", " ", ",, ", "missing_table"])
+def test_invalid_table_selection_fails_before_client_or_files(selection, monkeypatch, tmp_path):
+    import supabase
+    factory = MagicMock()
+    monkeypatch.setattr(supabase, "create_client", factory)
+    destination = tmp_path / "must-not-exist"
+    assert supabase_backup.main([
+        "--out-dir", str(destination), "--tables", selection,
+    ]) == 2
+    factory.assert_not_called()
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("key", ["SUPABASE_URL", "SUPABASE_KEY"])
+@pytest.mark.parametrize("value", [None, "", "  ", "@bws", " @bws ", "value\n", "value\r", "value\0"])
+def test_invalid_connection_input_fails_closed(key, value, monkeypatch, tmp_path, capsys):
+    import supabase
+    factory = MagicMock()
+    monkeypatch.setattr(supabase, "create_client", factory)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.invalid")
+    monkeypatch.setenv("SUPABASE_KEY", "synthetic-private-key")
+    monkeypatch.setenv("INTRADAY_SUPABASE_KEY", "must-not-be-an-implicit-fallback")
+    if value is None:
+        monkeypatch.delenv(key)
+    elif "\0" in value:
+        original_getenv = supabase_backup.os.getenv
+        monkeypatch.setattr(
+            supabase_backup.os, "getenv",
+            lambda name, default=None: value if name == key else original_getenv(name, default),
+        )
+    else:
+        monkeypatch.setenv(key, value)
+    destination = tmp_path / "must-not-exist"
+    assert supabase_backup.main(["--out-dir", str(destination)]) == 2
+    factory.assert_not_called()
+    assert not destination.exists()
+    output = capsys.readouterr().out
+    assert "resolved, nonempty, single-line" in output
+    assert "synthetic-private-key" not in output
+    assert "must-not-be-an-implicit-fallback" not in output
+
+
 # ── Fetching ─────────────────────────────────────────────────────────────────
 def test_fetch_returns_all_rows():
     rows = [{"id": i, "ticker": f"T{i}"} for i in range(5)]
@@ -223,6 +268,19 @@ def test_fetch_orders_by_every_key_column():
     client = make_client({"watchlist_history": [{"snapshot_date": "2026-01-01", "ticker": "A"}]})
     fetch_table(client, "watchlist_history", ("snapshot_date", "ticker"))
     assert client.ordered_by["watchlist_history"] == ["snapshot_date", "ticker"]
+
+
+@pytest.mark.parametrize("table, key", [
+    ("manual_order_audit", "request_id"),
+    ("manual_order_schema", "id"),
+    ("manual_position_ownership", "ticker"),
+])
+def test_manual_recovery_tables_use_stable_keys_when_paging(table, key, monkeypatch):
+    monkeypatch.setattr(supabase_backup, "PAGE_SIZE", 2)
+    rows = [{key: i} for i in range(5)]
+    client = make_client({table: rows})
+    assert fetch_table(client, table, TABLES[table]) == rows
+    assert client.ordered_by[table] == [key, key, key]
 
 
 # ── Normalising ──────────────────────────────────────────────────────────────
@@ -339,17 +397,20 @@ def test_cli_cannot_reinclude_excluded_tables(table, monkeypatch, tmp_path, caps
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-@pytest.mark.parametrize("denied", [False, True])
-def test_cli_uses_trading_key_and_fails_on_retained_table_denial(
-    dry_run, denied, monkeypatch, tmp_path,
+@pytest.mark.parametrize("failed_table", [
+    None, "trade_history", "manual_order_audit", "manual_order_schema", "manual_position_ownership",
+])
+@pytest.mark.parametrize("error", [PermissionError("permission denied"), RuntimeError("table not found")])
+def test_cli_uses_supplied_key_and_fails_on_required_table_errors(
+    dry_run, failed_table, error, monkeypatch, tmp_path,
 ):
     import supabase
     client = make_client({})
     query = client.table.side_effect
 
     def table_request(table):
-        if denied and table == "trade_history":
-            raise PermissionError("permission denied for trade_history")
+        if table == failed_table:
+            raise error
         return query(table)
 
     client.table.side_effect = table_request
@@ -357,18 +418,45 @@ def test_cli_uses_trading_key_and_fails_on_retained_table_denial(
     monkeypatch.setattr(supabase, "create_client", factory)
     monkeypatch.setattr(supabase_backup, "notify_failure", MagicMock())
     monkeypatch.setenv("SUPABASE_URL", "https://example.invalid")
-    monkeypatch.setenv("SUPABASE_KEY", "synthetic-trading")
-    monkeypatch.setenv("INTRADAY_SUPABASE_KEY", "synthetic-research")
+    monkeypatch.setenv("SUPABASE_KEY", "synthetic-private-key-from-wrapper")
+    monkeypatch.delenv("INTRADAY_SUPABASE_KEY", raising=False)
     args = ["--out-dir", str(tmp_path)]
     if dry_run:
         args.append("--dry-run")
-    assert supabase_backup.main(args) == (1 if denied else 0)
-    factory.assert_called_once_with("https://example.invalid", "synthetic-trading")
+    assert supabase_backup.main(args) == (1 if failed_table else 0)
+    factory.assert_called_once_with("https://example.invalid", "synthetic-private-key-from-wrapper")
     assert {call.args[0] for call in client.table.call_args_list} == set(TABLES)
     if not dry_run:
         manifest = json.loads((tmp_path / "manifest/latest.json").read_text())
         assert manifest["excluded_tables"] == NOT_BACKED_UP
-        assert manifest["failed"] == (["trade_history"] if denied else [])
+        assert manifest["failed"] == ([failed_table] if failed_table else [])
+
+
+def test_manual_recovery_rows_are_written_to_verified_archive(tmp_path):
+    pytest.importorskip("pyarrow")
+    rows = {
+        "manual_order_audit": [{
+            "request_id": "request-1", "ticker": "TEST",
+            "plan": {"shares": 2}, "executions": [{"exec_id": "fill-1"}], "applied": True,
+        }],
+        "manual_order_schema": [{"id": 1, "version": 2}],
+        "manual_position_ownership": [{"ticker": "TEST", "request_id": "request-1"}],
+    }
+    manifest = run_backup(make_client(rows), tmp_path, "2026-12-31", TABLES)
+    assert manifest["failed"] == []
+    assert manifest["total_rows"] == 3
+    for table, expected in rows.items():
+        entry = manifest["tables"][table]
+        assert entry["written"] is True
+        assert entry["rows"] == 1
+        assert len(entry["parquet_sha256"]) == 64
+        restored = pd.read_parquet(
+            tmp_path / "parquet" / f"table_name={table}" / "snapshot_date=2026-12-31" / "data.parquet"
+        ).to_dict("records")
+        if table == "manual_order_audit":
+            for column in ("plan", "executions"):
+                restored[0][column] = json.loads(restored[0][column])
+        assert restored == expected
 
 
 def test_run_backup_writes_all_tables_and_totals_rows(tmp_path):

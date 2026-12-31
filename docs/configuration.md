@@ -318,16 +318,17 @@ The independent watchdog and weekly backup use the GitHub Actions repository sec
 `BWS_ACCESS_TOKEN`, not duplicated application secrets. This bootstrap
 token must grant read access to Bitwarden project `ai-trading-bot`; it belongs
 in Actions, not `.env.template`. The workflow installs checksum-pinned `bws`
-2.1.0. Both jobs resolve `SUPABASE_URL`, `SUPABASE_KEY`, `TELEGRAM_BOT_TOKEN`
-and `TELEGRAM_CHAT_IDS` by exact name. Only the watchdog additionally requires
-`INTRADAY_SUPABASE_KEY`. The backup uses `SUPABASE_KEY` exclusively and does not
-forward the private key to its exporter. Missing, duplicate, empty, multiline
+2.1.0. Both jobs resolve `SUPABASE_URL`, `INTRADAY_SUPABASE_KEY`, `TELEGRAM_BOT_TOKEN`
+and `TELEGRAM_CHAT_IDS` by exact name. The watchdog also requires ordinary
+`SUPABASE_KEY`. The backup maps the private key to `SUPABASE_KEY` only inside its
+exporter child so private manual-trading tables are included; it does not forward
+the `INTRADAY_SUPABASE_KEY` alias or fall back to the ordinary key. Missing, duplicate, empty, multiline
 and `@bws` values for a job's required secrets fail before that workload starts.
 Secrets remain in memory and the CI
 Bitwarden profile disables authentication-state caching. Host rendering and
 the backup's SSH transport secrets remain separate. See
 `decisions/2026-10-04_watchdog-bitwarden-bootstrap.md` and
-`decisions/2026-10-04_trading-only-backup-scope.md`.
+`decisions/2026-12-31_calibration-pipeline-recovery.md`.
 
 The shadow worker requires explicit `IBKR_ACCOUNT` (or `--account`) for
 actual-account initialization, but does not connect to IBKR. CLI defaults are
@@ -1041,7 +1042,7 @@ See `decisions/2026-10-04_calibration-readiness-and-exploratory-policy.md`.
 | `cash_flows` | Deposits and withdrawals |
 | `ibkr_fills` | Every IBKR execution with its commission. Tier 1 of the sell-price ladder — the only fill record that survives an agent or Gateway restart |
 | `breakout_learnings` | Post-close outcome rows fed back into screener tuning |
-| `daily_notifications` | Dedup ledger for once-per-day operator alerts (`report_type`,`report_date` PK). Backs the "unfilled slots" summary so it fires once per ET day across restarts. Included in the 13-table trading-state backup inventory; reconcile restored delivery state before resuming workers. See `migrations/20260928_add_daily_notifications.sql` and `decisions/2026-10-04_trading-only-backup-scope.md` |
+| `daily_notifications` | Dedup ledger for once-per-day operator alerts (`report_type`,`report_date` PK). Backs the "unfilled slots" summary so it fires once per ET day across restarts. Included in the 16-table trading-state backup inventory; reconcile restored delivery state before resuming workers. See `migrations/20260928_add_daily_notifications.sql` and `decisions/2026-12-31_calibration-pipeline-recovery.md` |
 
 Key `portfolio_positions` columns driving exits: `hwm_price`, `hwm_date`, `stop_loss_pct`,
 `entry_atr_pct`, `closed_above_entry`, `power_hold`, `exit_armed*`, `breakout_verdict`,

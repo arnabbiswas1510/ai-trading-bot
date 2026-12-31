@@ -115,7 +115,9 @@ def setup(monkeypatch):
     datasets.load.return_value = source
     datasets.completed_sessions.return_value = [
         "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02"]
-    datasets.export.return_value = {"window": "training"}
+    datasets.export.return_value = {"window": "training", "initial_positions": [],
+                                    "events": [{"type": "buy_cycle", "session": "2026-10-02",
+                                                "triggers": [{"ticker": "TEST"}]}]}
     monkeypatch.setattr(auto_calibration, "freeze_selection",
                         lambda data, settings, **kwargs: frozen(settings))
     return store, datasets
@@ -250,6 +252,88 @@ def test_missing_source_is_visible_not_zero_performance(setup):
     assert "No calibrated recommendation" in store.log[0]["note"]
 
 
+def test_empty_flat_training_waits_for_inputs_without_freezing_or_resetting(setup, monkeypatch):
+    store, datasets = setup
+    datasets.export.return_value = {"initial_positions": [], "events": [
+        {"type": "buy_cycle", "session": "2026-10-02", "triggers": []}]}
+    freeze = Mock(side_effect=AssertionError("Empty windows must not launch a parameter search"))
+    monkeypatch.setattr(auto_calibration, "freeze_selection", freeze)
+    instance = worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03"))
+    instance.step()
+    instance.step()
+    assert store.rows == {}
+    assert store.health["status"] == "waiting_for_data"
+    assert store.health["metrics"]["input_activity"] == {
+        "buy_cycles": 1, "candidate_appearances": 0, "sessions_with_candidates": 0,
+        "starting_positions": 0, "has_opportunities": False,
+    }
+    assert "elapsed sessions are not trading evidence" in store.health["last_error"]
+    assert len(store.log) == 1
+    assert store.log[0]["data"]["notification"]
+    freeze.assert_not_called()
+
+
+def test_existing_holdings_still_allow_exit_research_without_new_candidates(setup):
+    store, datasets = setup
+    datasets.export.return_value = {"initial_positions": [{"ticker": "HELD"}], "events": [
+        {"type": "buy_cycle", "session": "2026-10-02", "triggers": []}]}
+    worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03")).step()
+    row = next(iter(store.rows.values()))
+    assert row["status"] == "evaluating"
+    assert row["artifact"]["training_activity"]["starting_positions"] == 1
+    assert row["artifact"]["training_activity"]["has_opportunities"]
+
+
+def test_empty_evaluation_preserves_fixed_window_and_shows_input_wait(setup, monkeypatch):
+    store, datasets = setup
+    instance = worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03"))
+    instance.step()
+    proposal = copy.deepcopy(next(iter(store.rows.values())))
+    datasets.completed_sessions.return_value = ["2026-10-05"]
+    datasets.export.return_value = {"initial_positions": [], "events": [
+        {"type": "buy_cycle", "session": "2026-10-05", "triggers": []}]}
+    monkeypatch.setattr(worker.calibrate_intraday, "validate_dataset",
+                        lambda _: {"observed_start": "2026-10-05T13:30:00+00:00"})
+    monkeypatch.setattr(auto_calibration, "evaluate_selection", lambda *_: {
+        "evaluation": {}, "eligibility": {"eligible": False, "reasons": ["No positions"]}})
+    instance.clock = lambda: stamp("2026-10-05")
+    instance.step()
+    updated = store.proposal(proposal["id"])
+    assert updated["status"] == "evaluating"
+    assert updated["artifact"]["evaluation_end"] == proposal["artifact"]["evaluation_end"]
+    assert updated["artifact"]["frozen"] == proposal["artifact"]["frozen"]
+    assert not updated["artifact"]["evaluation_activity"]["has_opportunities"]
+    assert store.health["status"] == "waiting_for_data"
+    instance.step()
+    assert store.health["status"] == "waiting_for_data", "Next idle poll must not hide input starvation"
+    assert not store.health["metrics"]["input_activity"]["has_opportunities"]
+    assert len(store.rows) == 1
+
+
+def test_old_campaign_activity_is_diagnosed_without_rewriting_frozen_artifact(setup):
+    store, datasets = setup
+    instance = worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03"))
+    instance.step()
+    row = next(iter(store.rows.values()))
+    row["artifact"]["last_evaluated_session"] = "2026-10-05"
+    original = copy.deepcopy(row)
+    datasets.completed_sessions.return_value = ["2026-10-05"]
+    datasets.export.return_value = {"initial_positions": [], "events": [
+        {"type": "buy_cycle", "session": "2026-10-05", "triggers": []}]}
+    instance.clock = lambda: stamp("2026-10-05")
+    instance.step()
+    assert store.proposal(row["id"]) == original
+    assert store.health["status"] == "waiting_for_data"
+
+
+@pytest.mark.parametrize("data", [{}, {"events": [], "initial_positions": None},
+                                 {"events": [None], "initial_positions": []},
+                                 {"events": [{"type": "buy_cycle"}], "initial_positions": []}])
+def test_activity_never_invents_empty_evidence_from_malformed_data(data):
+    with pytest.raises(ValueError):
+        worker.input_activity(data)
+
+
 def test_disabled_and_deferred_do_not_start_replacement_campaign(setup):
     store, datasets = setup
     store.config["value"]["enabled"] = False
@@ -275,7 +359,9 @@ def test_partial_evaluation_never_becomes_ready_or_resets_window(setup, monkeypa
     worker.Worker(store, datasets, clock=lambda: stamp("2026-10-03")).step()
     row = next(iter(store.rows.values()))
     datasets.completed_sessions.return_value = ["2026-10-05"]
-    datasets.export.return_value = {"window": "evaluation"}
+    datasets.export.return_value = {"window": "evaluation", "initial_positions": [],
+                                    "events": [{"type": "buy_cycle", "session": "2026-10-05",
+                                                "triggers": [{"ticker": "TEST"}]}]}
     monkeypatch.setattr(worker.calibrate_intraday, "validate_dataset",
                         lambda _: {"observed_start": "2026-10-05T13:30:00+00:00"})
     result = {"evaluation": {}, "eligibility": {"eligible": True, "reasons": []}}

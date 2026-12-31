@@ -14,7 +14,7 @@ while leaving monitoring and exits untouched. Aborting the daemon would stop
 trailing-stop maintenance and exits, which is strictly more dangerous.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import schema_guard
 
@@ -206,22 +206,22 @@ class TestBuyGate:
     def test_alert_sent_once_not_every_cycle(self):
         ea = self._agent()
         bad = _client(missing_cols=[("portfolio_positions", "closed_above_entry")])
-        ea.notifier.notify_error = MagicMock()
-        for _ in range(5):
-            assert ea.assert_schema_ok(bad) is False
-        assert ea.notifier.notify_error.call_count == 1, "must not spam every 15-min cycle"
+        with patch.object(ea.notifier, "notify_error") as notify:
+            for _ in range(5):
+                assert ea.assert_schema_ok(bad) is False
+            assert notify.call_count == 1, "must not spam every 15-min cycle"
 
     def test_recovery_re_enables_buys_and_notifies(self):
         ea = self._agent()
         bad = _client(missing_cols=[("portfolio_positions", "closed_above_entry")])
-        ea.notifier.notify_error = MagicMock()
-        assert ea.assert_schema_ok(bad) is False
-        assert ea.assert_schema_ok(_client()) is True          # migration applied
-        assert ea.notifier.notify_error.call_count == 2
-        assert "restored" in ea.notifier.notify_error.call_args[0][0].lower()
-        # and it must not keep announcing recovery
-        assert ea.assert_schema_ok(_client()) is True
-        assert ea.notifier.notify_error.call_count == 2
+        with patch.object(ea.notifier, "notify_error") as notify:
+            assert ea.assert_schema_ok(bad) is False
+            assert ea.assert_schema_ok(_client()) is True          # migration applied
+            assert notify.call_count == 2
+            assert "restored" in notify.call_args[0][0].lower()
+            # and it must not keep announcing recovery
+            assert ea.assert_schema_ok(_client()) is True
+            assert notify.call_count == 2
 
     def test_probe_failure_does_not_stop_trading(self):
         """A monitoring concern must never become a trading outage."""
@@ -232,9 +232,13 @@ class TestBuyGate:
 
     def test_notifier_failure_is_swallowed(self):
         ea = self._agent()
-        ea.notifier.notify_error = MagicMock(side_effect=RuntimeError("telegram down"))
-        assert ea.assert_schema_ok(
-            _client(missing_cols=[("portfolio_positions", "closed_above_entry")])) is False
+        original = ea.notifier.notify_error
+        with patch.object(ea.notifier, "notify_error", side_effect=RuntimeError("telegram down")) as notify:
+            assert ea.assert_schema_ok(
+                _client(missing_cols=[("portfolio_positions", "closed_above_entry")])) is False
+            notify.assert_called_once()
+        assert ea.notifier.notify_error is original
+        assert ea.notifier.notify_error.side_effect is None
 
 
 # ── Writability (the RLS failure a SELECT probe cannot see) ───────────────────

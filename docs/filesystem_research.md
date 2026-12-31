@@ -35,7 +35,7 @@ Live positions, real trades, fills, watchlists, triggers, balances, live-entry
 controls and operational `agent_logs` stay on their existing paths.
 Neither migration nor research can authorize a real order.
 
-The existing weekly `supabase_backup.py` still exports only its 13 trading-state
+The weekly `supabase_backup.py` exports only its 16 trading-state
 tables. Its Parquet layout is useful for review, but it is not a lossless
 research migration: JSON values, database functions and transaction semantics
 also need preservation. The separate migration tools preserve native

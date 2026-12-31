@@ -4,6 +4,11 @@
 - **Status:** Superseded in part by [trading-only backup scope](2026-10-04_trading-only-backup-scope.md) and [filesystem research storage](2026-10-26_filesystem-research-storage.md)
 - **Scope:** Operational credentials and research persistence; no trading rules
 
+> **2026-12-31:** [Calibration pipeline recovery](2026-12-31_calibration-pipeline-recovery.md)
+> expands retained trading backups to 16 tables and requires the private key
+> for manual-trading tables. Research exclusions remain; the older 13-table
+> and ordinary-key-only statements are not current operating instructions.
+
 > **2026-10-26:** Isolated exit-shadow persistence follows the selected research
 > backend. In local mode it uses the local service-role credential, not the
 > Supabase private key. No fallback to the trading client is introduced.

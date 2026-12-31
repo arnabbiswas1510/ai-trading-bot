@@ -4,6 +4,11 @@
 - **Status:** Accepted for operator-run migration; production cutover is not implied
 - **Scope:** Research persistence, reporting location, export and guarded cleanup
 
+> **2026-12-31:** The separate weekly trading backup now retains 16 tables,
+> adding private manual-trading recovery state; research is still excluded.
+> See [pipeline recovery](2026-12-31_calibration-pipeline-recovery.md).
+> The original 13-table count below is historical.
+
 ## Context
 
 Supabase reported 12.38 GB of egress against a 5.5 GB allowance. This is

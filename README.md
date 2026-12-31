@@ -102,6 +102,14 @@ success prepares the next session; it cannot repair missing inputs earlier that
 day. This manual snapshot does not replace automatic alerts or authorize real buys.
 See [daily health checks](docs/interactive_calibration.md#daily-health-check) and
 `decisions/2026-10-20_daily-calibration-health-check.md`.
+
+Calibration does not treat empty recorded days as trading evidence. A training
+window with no candidates and no starting holdings waits for inputs instead of
+launching a search. Existing evaluations retain their original dates and actual
+results, with explicit input-starvation status. Application image publication
+requires the same complete Python 3.10 test gate as daily screening; failing
+tests are repaired, not skipped. See
+`decisions/2026-12-31_calibration-pipeline-recovery.md` for why.
 Benchmark detail includes Treasury-adjusted Sharpe/Sortino, a clearly labelled
 window-estimate Calmar, sampled maximum drawdown, volatility and loss statistics.
 Daily observations and historical rates are saved with each experiment;
@@ -140,7 +148,7 @@ See `decisions/2026-12-04_evidence-led-profitable-calibration.md`.
 The shadow seed and quote reader share the recorder's supported quote transport;
 missing or stale inputs still block a usable experiment. The daily screening
 test gate installs its own complete dependency manifest, and
-[weekly backups](docs/backups.md) use Bitwarden and include 13 trading-state
+[weekly backups](docs/backups.md) use Bitwarden and include 16 trading-state
 tables, excluding calibration and benchmarking research.
 See `decisions/2026-10-04_calibration-readiness-and-exploratory-policy.md`.
 
@@ -640,7 +648,7 @@ and `main_loop()`.
 | Daily screener | `0 21 * * 1-5` | Fundamental → technical → AI scoring chain |
 | IBKR cash-flow sync | `0 6 * * 2-6` | Reconcile deposits/withdrawals via Flex Query |
 | Trigger outcome backfill | `0 12 * * 0` | Attach forward returns to archived triggers |
-| Supabase backup | `0 14 * * 0` | Full snapshot of 13 trading-state tables to Parquet; research excluded |
+| Supabase backup | `0 14 * * 0` | Full snapshot of 16 trading-state tables to Parquet; research excluded |
 
 ---
 
@@ -869,7 +877,7 @@ Supabase holds all trading state, and `trade_history` is the only record of what
 strategy did with real money — every scheduled parameter review replays it. It is backed
 up weekly.
 
-A GitHub Action (`weekly_supabase_backup.yml`, Sundays 14:00 UTC) exports 13 trading-state tables and
+A GitHub Action (`weekly_supabase_backup.yml`, Sundays 14:00 UTC) exports 16 trading-state tables and
 rsyncs them to `/home/pom/docker/ai-trading-bot/backups/` on the production server:
 
 ```
@@ -879,10 +887,11 @@ backups/
 ```
 
 Calibration, benchmarking, replay and simulated-shadow data are excluded.
-The backup uses `SUPABASE_KEY` from Bitwarden and does not require the private
-research key. A denied read on a retained trading table still fails the run.
+The backup resolves the existing private `INTRADAY_SUPABASE_KEY` from Bitwarden
+and maps it to `SUPABASE_KEY` only in the exporter process, including the three
+private manual-trading recovery tables. A denied read on a retained table still fails the run.
 The manifest records intentional exclusions; existing archives are untouched.
-See `decisions/2026-10-04_trading-only-backup-scope.md` for why.
+See `decisions/2026-12-31_calibration-pipeline-recovery.md` for why.
 
 Each run writes a **complete snapshot of retained tables into a new dated partition** and never overwrites an
 earlier one, so the archive grows incrementally while every week stays independently

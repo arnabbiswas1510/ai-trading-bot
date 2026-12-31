@@ -128,6 +128,7 @@ class TestPlaceProtectiveStops:
         ib.RequestTimeout = 0
         ib.managedAccounts.return_value = [account]
         ib.client.clientId = 1
+        ib.client.getReqId.side_effect = iter(range(1000, 1100))
         ib.reqPositions.return_value = [
             SimpleNamespace(account=account, position=shares,
                             contract=SimpleNamespace(symbol=ticker, secType="STK", conId=1))

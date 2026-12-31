@@ -23,18 +23,26 @@ The workflow uses `scripts/run_supabase_backup_bws.py`, which reuses the
 watchdog's Bitwarden loader and no-cache `scripts/bws_ci.toml` profile. Configure
 only the GitHub Actions application bootstrap secret `BWS_ACCESS_TOKEN`; its
 machine account must read the `ai-trading-bot` Bitwarden project. That project
-must contain one valid value each for `SUPABASE_URL`, `SUPABASE_KEY`,
+must contain one valid value each for `SUPABASE_URL`, `INTRADAY_SUPABASE_KEY`,
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_IDS`. Values are
 loaded into the exporter subprocess environment only, masked in Actions output,
 and never written to an environment file or CLI cache. Missing/ambiguous vault
 values fail before export, without falling back to individual Actions secrets.
 
-The exporter uses only `SUPABASE_KEY`. The backup neither requires nor forwards
-`INTRADAY_SUPABASE_KEY`; legacy cloud research still requires it. Migrated
-research uses its separate local credential.
+The exporter uses one Supabase client configured by `SUPABASE_URL` and
+`SUPABASE_KEY`. Its wrapper supplies the existing same-project service-role
+`INTRADAY_SUPABASE_KEY` as the exporter subprocess's `SUPABASE_KEY`, just as the
+executor's container configuration does. The ordinary trading key cannot read
+the private manual-trading tables; there is no ordinary-key fallback.
+This is a process-local mapping, not a change to the shared key or to any other
+service. Do not grant `anon` or `authenticated` access to the manual tables.
+The existing private key is required even when research uses local PostgreSQL;
+its name does not make manual-trading recovery state into research.
+For a direct exporter invocation, explicitly supply that same-project private
+value as `SUPABASE_KEY`; merely setting `INTRADAY_SUPABASE_KEY` is not sufficient.
 Production SSH secrets remain Actions secrets.
 
-The required inventory contains **13 trading-state tables**:
+The required inventory contains **16 trading-state tables**:
 
 | Tables | Stable export ordering |
 |---|---|
@@ -43,12 +51,18 @@ The required inventory contains **13 trading-state tables**:
 | `daily_notifications` | `report_type`, `report_date` |
 | `daily_triggers`, `trigger_history` | `triggered_at`, `ticker` |
 | `ibkr_fills` | `exec_id` |
+| `manual_order_audit` | `request_id` |
+| `manual_order_schema` | `id` |
+| `manual_position_ownership` | `ticker` |
 | `portfolio_positions`, `watchlist` | `ticker` |
 | `trigger_decisions` | `decision_date`, `ticker` |
 | `watchlist_history` | `snapshot_date`, `ticker` |
 
 A missing table or denied read for any required table still fails the backup.
 Permissions failures are not silently ignored.
+The three manual tables preserve durable order execution/application evidence,
+the schema capability marker and position ownership. They are required trading
+recovery state, not excluded calibration or benchmarking data.
 
 **All calibration and benchmarking research is excluded:** every
 `intraday_calibration_*`, `intraday_research_*`, `intraday_shadow_*` and
@@ -90,8 +104,14 @@ in an `always()` step.
 
 ### Why past runs failed
 
-Two unrelated causes, for the record:
+Distinct causes, for the record:
 
+- **Inventory guard (2026-12-31):** the manual-trading migrations introduced
+  `manual_order_audit`, `manual_order_schema` and `manual_position_ownership`
+  without adding them to the required backup inventory. The completeness test
+  correctly rejected the omission. They are now required, ordered by their
+  actual primary keys; the Bitwarden wrapper supplies the private credential
+  needed to read them without weakening their database permissions.
 - **Export step (2026-09-27):** a table was added to `TABLES` before its
   migration was applied in Supabase, so PostgREST returned a 404 and the
   "loud on partial failure" export aborted. Fix: apply the migration. This is
@@ -107,6 +127,9 @@ Run it by hand from the Actions tab. `dry_run` reports row counts without
 writing or shipping anything; `snapshot_date` overrides the partition date and
 must be a valid `YYYY-MM-DD` date. Inputs pass as quoted arguments, never as
 shell source. The Bitwarden wrapper preserves the exporter's exit code.
+An explicit empty `--tables` selection is rejected, not reported as a successful
+zero-table backup. Missing, blank, unresolved `@bws` or multiline connection
+values fail before client creation or output writes.
 
 ### A failed export is not a retained partial backup
 
@@ -274,6 +297,10 @@ Check `parquet_sha256` in the manifest first if a file's integrity is in doubt.
 
 Restore while trading writers and notification workers are stopped. Reconcile
 `daily_notifications` against actual delivery before resuming alerts.
+Restore the manual tables using a suitably privileged operator connection and
+the matching schema migrations. Reconcile their execution/application evidence
+and ownership with the broker and durable local order state before restarting
+manual trading; a restored audit row is not an instruction to place an order.
 The exporter reads tables sequentially, not in a single database transaction;
 inclusion of all required tables does not prove cross-table consistency.
 Consult the dated manifest: older archives may contain research tables, but

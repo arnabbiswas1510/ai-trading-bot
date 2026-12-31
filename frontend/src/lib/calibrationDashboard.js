@@ -39,6 +39,10 @@ export function campaignSummary(proposal) {
     ? policy.min_completed_positions : null;
   const profit = positiveProfitGate(proposal);
   const blockers = [...(Array.isArray(eligibility?.reasons) ? eligibility.reasons.filter((v) => typeof v === 'string') : [])];
+  if (artifact.evaluation_activity?.has_opportunities === false) {
+    blockers.push('No candidate inputs or starting holdings: recorded days are not trading evidence. Check the screener.');
+  }
+  if (artifact.research_scope) blockers.push('This diagnostic comparison cannot authorize live deployment.');
   if (artifact.evaluation_complete !== true) blockers.push('The fixed future evaluation window is not complete.');
   if (!progress || progress.completed === null) blockers.push('Reserved-session coverage is unavailable.');
   else if (progress.completed < progress.planned) blockers.push(`${progress.planned - progress.completed} reserved sessions still lack evaluated evidence.`);

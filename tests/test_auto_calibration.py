@@ -160,26 +160,47 @@ def test_zero_baseline_bounds_requested_priority_dedup_and_name_collisions(recor
             {"name": "bad", "exit_config": {"prove_it_enabled": False}}])
 
 
-def test_bounded_rotation_reaches_both_directions_across_training_inputs(records):
+def test_bounded_rotation_reaches_every_offset_without_changing_request_priority(records, monkeypatch):
     data, _ = training_and_holdout(records)
+    real_digest = calibration.digest
+    offset = 0
+    input_hashes = []
+
+    def controlled_digest(value):
+        if value is data:
+            input_hashes.append(offset)
+            return f"{offset:064x}"
+        return real_digest(value)
+
+    monkeypatch.setattr(calibration, "digest", controlled_digest)
     all_candidates = automatic.parameter_candidates(data, 32)["experiments"]
-    expected = {row["name"] for row in all_candidates}
-    seen, first_candidates = set(), set()
-    for index in range(64):
-        # Captured input content, not global randomness or wall-clock time,
-        # determines which bounded subset a prospective campaign will investigate.
-        changed = {**data, "dataset_label": f"Training dataset {index}"}
-        rows = automatic.parameter_candidates(changed, 1)["experiments"]
-        first_candidates.add(rows[0]["name"])
-        seen.update(row["name"] for row in automatic.parameter_candidates(changed)["experiments"])
-    assert seen == expected
-    assert "auto_armed_exit_deadline_hours_higher" in first_candidates
-    assert "auto_scale_out_trigger_pct_higher" in first_candidates
-    assert "auto_scale_out_fraction_higher" in first_candidates
+    original = calibration.settings(data)
+    expected = {
+        f"auto_{field}_{direction}"
+        for group, fields in calibration.ALLOWLIST.items()
+        for field, bounds in fields.items() if bounds != "boolean"
+        for direction, available in (
+            ("lower", original[group][field] > bounds[0]),
+            ("higher", original[group][field] < bounds[1]),
+        ) if available
+    }
+    assert {row["name"] for row in all_candidates} == expected
     requested = [{"name": "approved_rule", "exit_config": {"scale_out_enabled": False}}]
-    assert all(automatic.parameter_candidates(
-        {**data, "dataset_label": f"Campaign {index}"}, 2, requested)["experiments"][0]["name"]
-               == "approved_rule" for index in range(4))
+    first_candidates = set()
+    # Exercise every offset and wraparound instead of hoping 64 real hashes
+    # happen to put each particular field first after an allowlist change.
+    for offset in range(len(all_candidates) + 1):
+        rotated = all_candidates[offset:] + all_candidates[:offset]
+        rows = automatic.parameter_candidates(data, 1)["experiments"]
+        assert rows == rotated[:1]
+        first_candidates.add(rows[0]["name"])
+        bounded = automatic.parameter_candidates(data)["experiments"]
+        assert bounded == rotated[:automatic.DEFAULT_SETTINGS["max_candidates"]]
+        prioritized = automatic.parameter_candidates(data, 2, requested)["experiments"]
+        assert prioritized[0]["name"] == "approved_rule"
+        assert prioritized[1] == rotated[0]
+        assert input_hashes[-3:] == [offset] * 3
+    assert first_candidates == expected
 
 
 @pytest.mark.parametrize("field", [

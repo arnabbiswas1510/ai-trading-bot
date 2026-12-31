@@ -18,6 +18,7 @@ import subprocess
 import sys
 import types
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -60,6 +61,50 @@ def test_ea_proxy_resolves_to_the_execution_agent_module():
         assert execution_agent._test_proxy_write is sentinel
     finally:
         del execution_agent._test_proxy_write
+
+
+@pytest.mark.parametrize("attribute", ["get_ibkr_account", "notifier"])
+def test_ea_proxy_unittest_patch_restores_canonical_attribute(attribute):
+    original = getattr(execution_agent, attribute)
+    replacement = MagicMock()
+    with pytest.raises(RuntimeError, match="test body failed"):
+        with patch.object(ea, attribute, replacement):
+            assert getattr(execution_agent, attribute) is replacement
+            assert getattr(ea, attribute) is replacement
+            raise RuntimeError("test body failed")
+    assert getattr(execution_agent, attribute) is original
+    assert getattr(ea, attribute) is original
+    assert attribute not in vars(ea)
+
+
+@pytest.mark.parametrize("attribute", ["get_ibkr_account", "notifier"])
+@pytest.mark.parametrize("target", [execution_agent, ea], ids=["canonical", "proxy"])
+def test_ea_proxy_monkeypatch_restores_canonical_attribute(monkeypatch, attribute, target):
+    original = getattr(execution_agent, attribute)
+    replacement = MagicMock()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(target, attribute, replacement)
+        assert getattr(execution_agent, attribute) is replacement
+        assert getattr(ea, attribute) is replacement
+    assert getattr(execution_agent, attribute) is original
+    assert getattr(ea, attribute) is original
+    assert attribute not in vars(ea)
+
+
+@pytest.mark.parametrize("patcher", ["unittest", "pytest"])
+def test_ea_proxy_patch_removes_new_attributes(monkeypatch, patcher):
+    attribute = "_test_proxy_created"
+    sentinel = object()
+    assert not hasattr(execution_agent, attribute)
+    if patcher == "unittest":
+        with patch.object(ea, attribute, sentinel, create=True):
+            assert getattr(execution_agent, attribute) is sentinel
+    else:
+        with monkeypatch.context() as scoped:
+            scoped.setattr(ea, attribute, sentinel, raising=False)
+            assert getattr(execution_agent, attribute) is sentinel
+    assert not hasattr(execution_agent, attribute)
+    assert not hasattr(ea, attribute)
 
 
 # ── 2. startup-crash shipping ────────────────────────────────────────────────

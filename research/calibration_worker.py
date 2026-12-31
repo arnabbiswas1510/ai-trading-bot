@@ -68,6 +68,32 @@ def evidence_deadline(evaluation_end):
     return session_bounds(dt.date.fromisoformat(following))[0]
 
 
+def input_activity(data):
+    """Describe opportunity coverage without changing replay inputs or eligibility."""
+    events, positions = data.get("events"), data.get("initial_positions")
+    if not isinstance(events, list) or not isinstance(positions, list):
+        raise ValueError("Research input activity requires recorded events and starting positions.")
+    cycles, appearances, sessions = 0, 0, set()
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("Malformed recorded event in research input activity.")
+        if event.get("type") != "buy_cycle":
+            continue
+        triggers = event.get("triggers")
+        if not isinstance(triggers, list) or not all(isinstance(row, dict) for row in triggers):
+            raise ValueError("Missing candidate inputs in a recorded buy cycle.")
+        cycles += 1
+        appearances += len(triggers)
+        if triggers:
+            session = event.get("session")
+            if not isinstance(session, str):
+                raise ValueError("Candidate inputs lack their recorded session.")
+            sessions.add(session)
+    return {"buy_cycles": cycles, "candidate_appearances": appearances,
+            "sessions_with_candidates": len(sessions), "starting_positions": len(positions),
+            "has_opportunities": bool(appearances or positions)}
+
+
 class ShadowDatasets:
     """Read a coherent published prefix; never fill missing observations."""
 
@@ -196,6 +222,12 @@ class Worker:
                              event_id="calibration-weekly:" + monday.isoformat() + ":" +
                                       calibrate_intraday.digest(note))
 
+    def _waiting_for_opportunities(self, activity, now, **metrics):
+        note = ("No candidate inputs or starting holdings in this research window. "
+                "Check screening and candidate freshness; elapsed sessions are not trading evidence.")
+        self.store.set_health("waiting_for_data", error=note, metrics={**metrics, "input_activity": activity})
+        self._weekly_status(note, now)
+
     def _seed_research_evidence(self):
         for row in evidence_requests():
             if not self.store.has_proposal(row["id"]):
@@ -260,6 +292,10 @@ class Worker:
             self.store.set_health("waiting", metrics={"reason": "This week's campaign is already recorded."})
             return
         data = self.datasets.export(source, start, end)
+        activity = input_activity(data)
+        if not activity["has_opportunities"]:
+            self._waiting_for_opportunities(activity, now, training_start=start, training_end=end)
+            return
         experiments = [request["request"]["experiment"]] if request else []
         frozen = auto_calibration.freeze_selection(data, settings["value"],
                                                    requested_experiments=experiments)
@@ -278,6 +314,7 @@ class Worker:
                 if request and request["request"].get("research_evidence") else []
             ),
             "settings_revision": settings["revision"],
+            "training_activity": activity,
             "portfolio_scope": "One continuous challenger over the fixed evaluation window; "
                                "reconstructed from the same starting checkpoint, never reset daily.",
             "risk_analytics": self._risk_bundle({"training": self._risk_analytics(data, frozen["selection"])}),
@@ -340,6 +377,16 @@ class Worker:
             raise WaitingForData("Final session is present but earlier reserved sessions are missing: "
                                  + ", ".join(missing))
         if not days or days[-1] == artifact.get("last_evaluated_session"):
+            if days:
+                activity = artifact.get("evaluation_activity")
+                if activity is None:
+                    activity = input_activity(self.datasets.export(
+                        source, artifact["evaluation_start"], days[-1]))
+                if not activity["has_opportunities"]:
+                    self._waiting_for_opportunities(activity, now, proposal_id=proposal["id"],
+                                                    evaluation_end=artifact["evaluation_end"],
+                                                    last_evaluated_session=days[-1])
+                    return
             self.store.set_health("waiting_for_holdout", metrics={
                 "proposal_id": proposal["id"], "evaluation_start": artifact["evaluation_start"],
                 "evaluation_end": artifact["evaluation_end"],
@@ -347,6 +394,7 @@ class Worker:
             return
         through = days[-1]
         data = self.datasets.export(source, artifact["evaluation_start"], through)
+        activity = input_activity(data)
         if timestamp(calibrate_intraday.validate_dataset(data)["observed_start"]) <= timestamp(artifact["frozen_at"]):
             raise ValueError("Evaluation observations are not strictly after the frozen selection.")
         evaluated = auto_calibration.evaluate_selection(artifact["frozen"], data)
@@ -361,6 +409,7 @@ class Worker:
             evaluated["eligibility"]["reasons"].append(
                 "Research settings changed after freezing; a new campaign with future evidence is required.")
         updated = {**artifact, "evaluation": evaluated, "last_evaluated_session": through,
+                    "evaluation_activity": activity,
                    "evaluation_complete": final,
                    "risk_analytics": self._risk_bundle({**artifact.get("risk_analytics", {}),
                                       "evaluation": self._risk_analytics(
@@ -393,7 +442,12 @@ class Worker:
             note=("Full predeclared evaluation completed." if final else
                   "Provisional progress only; no early approval or retuning."),
             data={"notification": final, "through": through, "status": status})
-        self.store.set_health(status, metrics={"proposal_id": proposal["id"], "through": through})
+        if not final and not activity["has_opportunities"]:
+            self._waiting_for_opportunities(activity, now, proposal_id=proposal["id"], through=through,
+                                            evaluation_end=artifact["evaluation_end"])
+        else:
+            self.store.set_health(status, metrics={"proposal_id": proposal["id"], "through": through,
+                                                  "input_activity": activity})
 
     def step(self):
         now = self.clock()

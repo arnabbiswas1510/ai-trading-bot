@@ -1,5 +1,32 @@
 # Interactive self-calibration
 
+## Productive evidence, not a countdown
+
+Calibration waits for recorded opportunities, not just elapsed dates. If a
+training window contains no candidate inputs and no starting holdings, the
+worker reports `waiting_for_data` and does not launch a parameter search.
+Existing holdings can still support exit-rule research without new candidates.
+Check screening success and trigger freshness before interpreting this state:
+a legitimate scan with no qualifying stocks is different from a failed scan.
+
+During a frozen evaluation, empty days remain in the original window. The
+worker reports missing opportunities, retains actual zero results and sends a
+deduplicated notification; it does not extend the dates, reset the portfolio or
+silently select another candidate. Session progress therefore never substitutes
+for completed simulated trades or positive after-cost profit.
+
+The current settings require five training sessions and ten later evaluation
+sessions, plus the configured completed-position and risk requirements.
+Future evaluation tests a chosen rule on data not used to select it. It cannot
+guarantee profit or promise a go-live date. Diagnostic-only experiments cannot
+approve deployment even after their evaluation finishes.
+
+Before publishing images, CI runs the same complete Python 3.10 test gate used
+by daily screening. Recovery requires applying the patch, a successful screening
+run, and fresh inputs observed by the shadow worker; a green container or a
+healthy heartbeat alone is insufficient. No live permission or research evidence
+is reset. See `decisions/2026-12-31_calibration-pipeline-recovery.md` for why.
+
 The **Calibration > Review & approve** tab is the decision point between automatic
 research and live strategy changes. The bot searches supported parameter
 settings, tests a frozen candidate on future recorded observations and brings

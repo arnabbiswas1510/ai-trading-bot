@@ -58,5 +58,10 @@ class _ExecutionAgentRef:
     def __setattr__(self, name, value):
         setattr(self._module(), name, value)
 
+    def __delattr__(self, name):
+        # unittest.mock restores non-local attributes by deleting the patched
+        # value before writing the original back to the proxy.
+        delattr(self._module(), name)
+
 
 ea = _ExecutionAgentRef()

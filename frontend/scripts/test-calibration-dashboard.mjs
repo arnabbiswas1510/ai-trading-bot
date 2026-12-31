@@ -126,6 +126,14 @@ finalCampaign.artifact.evaluation.evaluation.holdout.sessions = finalCampaign.ar
 finalCampaign.artifact.evaluation.evaluation.baseline.summary.n_completed_positions = 11;
 finalCampaign.artifact.evaluation.evaluation.frozen_candidate.summary.n_completed_positions = 10;
 assert.match(campaignSummary(finalCampaign).outcome, /Qualified — awaiting explicit approval/);
+const emptyCampaign = structuredClone(finalCampaign);
+emptyCampaign.artifact.evaluation_activity = { has_opportunities: false };
+assert.doesNotMatch(campaignSummary(emptyCampaign).outcome, /^Qualified/);
+assert.ok(campaignSummary(emptyCampaign).blockers.some(reason => /recorded days are not trading evidence/.test(reason)));
+const diagnosticCampaign = structuredClone(finalCampaign);
+diagnosticCampaign.artifact.research_scope = 'Research-only market gate comparison';
+assert.doesNotMatch(campaignSummary(diagnosticCampaign).outcome, /^Qualified/);
+assert.ok(campaignSummary(diagnosticCampaign).blockers.some(reason => /cannot authorize live deployment/.test(reason)));
 const researchComplete = structuredClone(finalCampaign);
 researchComplete.status = 'no_change';
 researchComplete.artifact.completion.outcome = 'research_complete';
