@@ -21,8 +21,14 @@ Future evaluation tests a chosen rule on data not used to select it. It cannot
 guarantee profit or promise a go-live date. Diagnostic-only experiments cannot
 approve deployment even after their evaluation finishes.
 
-Before publishing images, CI runs the same complete Python 3.10 test gate used
-by daily screening. Recovery requires applying the patch, a successful screening
+Before publishing images, CI runs the same complete **Python 3.10.22 /
+pytest 9.2.0** test gate used by daily screening. The Python version is fixed
+in both workflows; `requirements-test.txt` pins pytest. Local compatibility
+claims require that same combination, not just a passing newer Python.
+Tests patch the canonical `execution_agent` module rather than its forwarding
+proxy so pytest cleanup restores the real attributes. Cash timeouts handle
+both built-in and `asyncio.TimeoutError`, which differ on Python 3.10.
+Recovery requires applying the patch, a successful screening
 run, and fresh inputs observed by the shadow worker; a green container or a
 healthy heartbeat alone is insufficient. No live permission or research evidence
 is reset. See `decisions/2026-12-31_calibration-pipeline-recovery.md` for why.

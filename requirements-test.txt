@@ -1,6 +1,9 @@
 # Complete offline test-gate environment; not installed in runtime images.
 -r requirements.txt
 
+# Match the test runner used in Actions; upgrades require a complete suite run.
+pytest==9.2.0
+
 # API permission/calibration tests must run, not disappear via importorskip.
 fastapi>=0.110.0
 PyYAML>=6.0

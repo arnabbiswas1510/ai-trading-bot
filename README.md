@@ -107,8 +107,8 @@ Calibration does not treat empty recorded days as trading evidence. A training
 window with no candidates and no starting holdings waits for inputs instead of
 launching a search. Existing evaluations retain their original dates and actual
 results, with explicit input-starvation status. Application image publication
-requires the same complete Python 3.10 test gate as daily screening; failing
-tests are repaired, not skipped. See
+requires the same complete Python 3.10.22 / pytest 9.2.0 test gate as daily
+screening; both versions are pinned and failing tests are repaired, not skipped. See
 `decisions/2026-12-31_calibration-pipeline-recovery.md` for why.
 Benchmark detail includes Treasury-adjusted Sharpe/Sortino, a clearly labelled
 window-estimate Calmar, sampled maximum drawdown, volatility and loss statistics.

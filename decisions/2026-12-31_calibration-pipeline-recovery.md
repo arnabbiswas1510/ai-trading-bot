@@ -3,6 +3,15 @@
 Date: 2026-12-31
 Status: Accepted
 
+> **2026-12-31 compatibility erratum (patch 138):** patch 137's local pass used
+> Python 3.13 / pytest 9.1.1, not Actions' Python 3.10.22 / pytest 9.2.0. Do not
+> cite that local result as CI compatibility. The Actions run failed 22 tests:
+> two asynchronous timeout cases and a cascade from tests deleting forwarded
+> module attributes during pytest cleanup. Handle both timeout exception types,
+> patch the canonical module, and pin the two test gates to Python 3.10.22 and
+> pytest 9.2.0. This corrects compatibility, not any trading or research rule.
+> The full Actions gate still must pass before image publication/deployment.
+
 ## Context
 
 Production screening last succeeded on December 10. Fifteen later attempts

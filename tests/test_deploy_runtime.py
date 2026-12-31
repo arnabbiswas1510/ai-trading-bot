@@ -485,7 +485,11 @@ def test_images_cannot_ship_when_the_complete_screener_test_gate_fails():
     assert test["env"] == scheduled["env"]
     assert not test.get("continue-on-error", False)
     runtime = next(step for step in gate["steps"] if step.get("uses", "").startswith("actions/setup-python"))
-    assert runtime["with"]["python-version"] == "3.10"
+    assert runtime["with"]["python-version"] == "3.10.22"
+    scheduled_runtime = next(step for step in daily["jobs"]["run-screeners"]["steps"]
+                             if step.get("uses", "").startswith("actions/setup-python"))
+    assert scheduled_runtime["with"]["python-version"] == runtime["with"]["python-version"]
+    assert "pytest==9.2.0" in (ROOT / "requirements-test.txt").read_text().splitlines()
 
 
 def service_block(name):

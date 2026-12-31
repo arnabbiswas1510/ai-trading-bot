@@ -196,3 +196,32 @@ def test_cash_timeout_publishes_unavailable_with_reason_instead_of_old_balance(m
     assert status["cash"]["available_cents"] is None
     assert "cash snapshot timed out" in status["cash"]["error"]
     ib.placeOrder.assert_not_called()
+
+
+@pytest.mark.parametrize("timeout_type", [TimeoutError, asyncio.TimeoutError])
+def test_cash_snapshot_translates_both_timeout_types_and_cleans_up(timeout_type):
+    ib = dated_broker()
+    original = ib.wrapper.accountUpdateMulti
+    handlers = len(ib.errorEvent)
+    ib.client.reqAccountUpdatesMulti.side_effect = timeout_type("broker timeout")
+    with pytest.raises(store.ManualOrderError, match="cash snapshot timed out") as error:
+        worker.fresh_cash_values(ib, "TEST")
+    assert isinstance(error.value.__cause__, timeout_type)
+    assert ib.wrapper.accountUpdateMulti == original
+    assert len(ib.errorEvent) == handlers
+    assert not ib.wrapper._futures and not ib.wrapper._results
+    ib.client.cancelAccountUpdatesMulti.assert_called_once()
+
+
+def test_legacy_async_timeout_is_not_assumed_to_be_builtin_timeout(monkeypatch):
+    class LegacyAsyncTimeout(Exception):
+        pass
+
+    monkeypatch.setattr(worker.asyncio, "TimeoutError", LegacyAsyncTimeout)
+    ib = dated_broker()
+    ib.client.reqAccountUpdatesMulti.side_effect = LegacyAsyncTimeout("broker timeout")
+    with pytest.raises(store.ManualOrderError, match="cash snapshot timed out") as error:
+        worker.fresh_cash_values(ib, "TEST")
+    assert isinstance(error.value.__cause__, LegacyAsyncTimeout)
+    assert not ib.wrapper._futures and not ib.wrapper._results
+    ib.client.cancelAccountUpdatesMulti.assert_called_once()

@@ -152,7 +152,7 @@ def fresh_cash_values(ib, selected):
         if not ib.isConnected():
             raise store.ManualOrderError("Broker disconnected during cash snapshot; purchases remain blocked.")
         return values
-    except TimeoutError as exc:
+    except (TimeoutError, asyncio.TimeoutError) as exc:
         raise store.ManualOrderError("Broker cash snapshot timed out; purchases remain blocked.") from exc
     except ConnectionError as exc:
         raise store.ManualOrderError("Broker disconnected during cash snapshot; purchases remain blocked.") from exc
